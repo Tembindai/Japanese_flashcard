@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>日語字卡 · 間隔複習</title>
+<meta name="claude:search" content="日語字卡複習網頁，使用間隔重複（記憶曲線）。正面為填空例句，背面顯示單字資訊。可建立多個字卡集、自行新增編輯字卡，並以假名讀音朗讀單字與例句。類似 Anki。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f6f5f2;--card:#fff;--tx:#222;--mut:#777;--line:#e3e1dc;--ac:#c0282d;--btn:#efede8;--hl:#fde7e7}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#18181a;--card:#222225;--tx:#eee;--mut:#9a9aa0;--line:#38383d;--ac:#ef6a6e;--btn:#2d2d31;--hl:#4a2a2c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#18181a;--card:#222225;--tx:#eee;--mut:#9a9aa0;--line:#38383d;--ac:#ef6a6e;--btn:#2d2d31;--hl:#4a2a2c;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.8 "Noto Sans JP","Noto Sans TC","PingFang TC","Hiragino Sans",sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px}
+nav{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+button.on,button.pri{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+.deckbar{display:flex;gap:8px;align-items:center;margin-bottom:14px}
+.deckbar select{flex:1}
+.stat{color:var(--mut);font-size:14px;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin-bottom:14px}
+.sent{font-size:24px;line-height:2.2}
+.tr{color:var(--mut);font-size:15px}
+mark{background:var(--hl);color:var(--ac);font-weight:700;border-radius:4px;padding:0 3px}
+.word{font-size:40px;font-weight:700;color:var(--ac);line-height:1.3}
+.read{color:var(--mut);font-size:20px;margin-left:12px;font-weight:400}
+.row{margin-top:10px}
+.lab{color:var(--mut);font-weight:700;font-size:14px;margin-right:10px}
+.masu{font-weight:700;font-size:20px}
+.sep{border:0;border-top:1px dashed var(--line);margin:16px 0}
+ruby rt{font-size:.5em;color:var(--mut);font-weight:400}
+.spk{padding:2px 9px;font-size:14px;margin-left:8px;vertical-align:middle}
+.hide{display:none}
+.rate{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.rate button small{display:block;color:var(--mut);font-size:11px}
+.empty{text-align:center;color:var(--mut);padding:40px 10px}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 3px}
+input,textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{min-height:60px;resize:vertical}
+.li{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.li b{font-size:18px}.li span{color:var(--mut);font-size:13px;margin-left:auto;white-space:nowrap}
+.li button{padding:4px 9px;font-size:13px}
+.hint{font-size:13px;color:var(--mut)}
+.inl{display:flex;gap:8px}
+.pic{display:block;max-width:100%;max-height:280px;border-radius:10px;margin:0 auto 12px}
+#f_pw{margin-top:8px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <nav>
+    <button id="tR" class="on">複習</button>
+    <button id="tL">字卡集／字卡庫</button>
+    <button id="tA">新增字卡</button>
+  </nav>
+  <div class="deckbar" id="deckbar">
+    <select id="deckSel"></select><span class="stat" id="stat"></span>
+  </div>
+
+  <section id="vR"><div id="rv"></div></section>
+
+  <section id="vL" class="hide">
+    <div class="card">
+      <b>字卡集</b>
+      <div id="decks"></div>
+      <div class="inl" style="margin-top:12px"><input id="newDeck" placeholder="新字卡集名稱，例如：N4 動詞"><button id="addDeck" class="pri" style="white-space:nowrap">建立</button></div>
+    </div>
+    <div class="card" id="list"></div>
+    <button id="exp">匯出 JSON</button> <button id="imp">匯入 JSON</button>
+    <textarea id="io" class="hide" placeholder="貼上 JSON 後按「確認匯入」"></textarea>
+    <button id="impGo" class="hide pri">確認匯入（會覆蓋目前資料）</button>
+  </section>
+
+  <section id="vA" class="hide">
+    <div class="card">
+      <b id="ftitle">新增字卡</b>
+      <label>字卡集</label><select id="f_deck"></select>
+      <label>單字（可用 漢字[かな] 標註讀音，如 上[あ]げる）</label><input id="f_word">
+      <label>讀音（平假名，朗讀單字時使用）</label><input id="f_read">
+      <label>ます形／變化（選填）</label><input id="f_masu">
+      <label>意義</label><input id="f_mean">
+      <label>搭配（選填）</label><textarea id="f_coll"></textarea>
+      <label>補充（選填）</label><textarea id="f_note"></textarea>
+      <label>例句（用 {{ }} 圈出要挖空的部分，如 値段[ねだん]を{{上[あ]げます}}。）</label><input id="f_ex">
+      <label>例句翻譯（選填，留空就不會顯示）</label><input id="f_extr">
+      <label><input type="checkbox" id="f_hide" style="width:auto"> 正面不顯示翻譯（翻面後才顯示，適合看圖猜意思）</label>
+      <label>圖片（選填，顯示在正面；上傳後會自動縮小並存在瀏覽器）</label>
+      <input type="file" id="f_file" accept="image/*">
+      <div id="f_pw" class="hide"><img id="f_prev" class="pic" alt=""><button id="f_rm">移除圖片</button></div>
+      <p class="hint">語音會優先用 [ ] 內的假名朗讀，所以多音字（如 上、生、行）請標註讀音，就不會唸錯。沒有 {{ }} 的字卡，正面會直接顯示單字。</p>
+      <button class="pri" id="save">儲存</button> <button id="cancel" class="hide">取消編輯</button>
+    </div>
+  </section>
+</main>
+<script>
+const KEY='jp-cards-v2',OLD='jp-cards-v1',DAY=864e5;
+const $=id=>document.getElementById(id);
+const seedC=[
+ {word:'上[あ]げる',read:'あげる',masu:'上げます',mean:'提高；調高（價格、音量、程度等）',coll:'値段[ねだん]を上げる（調高價格） / 音量[おんりょう]を上げる（調高音量） / 手[て]を上げる（舉手）',note:'他動詞。由人主動調整某個數值或位置，受影響的對象通常用「を」標示。',ex:'店[みせ]は来月[らいげつ]から商品[しょうひん]の値段[ねだん]を{{上[あ]げます}}。',extr:'店家從下個月起調漲商品價格。'},
+ {word:'上[あ]がる',read:'あがる',masu:'上がります',mean:'上升；提高（價格、溫度、程度等）',coll:'値段[ねだん]が上がる（價格上漲） / 気温[きおん]が上がる（氣溫上升） / 成績[せいせき]が上がる（成績進步）',note:'自動詞。描述數值或程度本身產生上升變化，變化的主體通常用「が」標示。',ex:'最近[さいきん]、野菜[やさい]の値段[ねだん]が{{上[あ]がりました}}。',extr:'最近蔬菜價格上漲了。'}
+].map((c,i)=>({...c,id:'s'+i,deck:'d0',ease:2.5,ivl:0,reps:0,due:0}));
+let S={decks:[{id:'d0',name:'自動詞・他動詞'}],cards:seedC,sel:'all'};
+try{
+  const r=localStorage.getItem(KEY),o=localStorage.getItem(OLD);
+  if(r)S=JSON.parse(r);
+  else if(o){S={decks:[{id:'d0',name:'我的字卡'}],cards:JSON.parse(o).map(c=>({...c,deck:'d0'})),sel:'all'}}
+}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s||'').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
+function rb(s,mode){ // mode: 'blank' | 'show' | undefined(strip braces)
+  s=String(s||'').replace(/\{\{(.+?)\}\}/g,(m,a)=>mode==='blank'?'\u0003':'\u0001'+a+'\u0002');
+  return esc(s).replace(/([一-龠々]+)\[([^\]]+)\]/g,'<ruby>$1<rt>$2</rt></ruby>').replace(/\[[^\]]*\]/g,'')
+    .replace(/\u0001/g,mode==='show'?'<mark>':'').replace(/\u0002/g,mode==='show'?'</mark>':'').replace(/\u0003/g,'<mark>＿＿＿＿</mark>');
+}
+// 朗讀文字：有標註的漢字一律改用假名，避免多音字誤讀
+const sp=s=>String(s||'').replace(/\{\{|\}\}/g,'').replace(/[一-龠々]+\[([^\]]+)\]/g,'$1').replace(/\[[^\]]*\]/g,'');
+let voice=null;
+function pickVoice(){const v=speechSynthesis.getVoices().filter(x=>x.lang.toLowerCase().replace('_','-').startsWith('ja'));voice=v.find(x=>/kyoko|o-ren|google|premium|enhanced/i.test(x.name))||v[0]||null}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function say(t){
+  if(!('speechSynthesis' in window)){alert('此瀏覽器不支援語音朗讀');return}
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(sp(t));u.lang='ja-JP';if(voice)u.voice=voice;u.rate=.9;speechSynthesis.speak(u)
+}
+const inDeck=c=>S.sel==='all'||c.deck===S.sel;
+const find=id=>S.cards.find(c=>c.id===id);
+const hasCloze=c=>/\{\{.+?\}\}/.test(c.ex||'');
+let queue=[],shown=false,cur=null;
+function buildQueue(){const n=Date.now();queue=S.cards.filter(c=>inDeck(c)&&c.due<=n).sort((a,b)=>a.due-b.due).map(c=>c.id)}
+function drawDecks(){
+  const opts=S.decks.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('');
+  $('deckSel').innerHTML='<option value="all">全部字卡集</option>'+opts;
+  if(S.sel!=='all'&&!S.decks.find(d=>d.id===S.sel))S.sel='all';
+  $('deckSel').value=S.sel;
+  const keep=$('f_deck').value;$('f_deck').innerHTML=opts;if(keep)$('f_deck').value=keep;
+}
+$('deckSel').onchange=()=>{S.sel=$('deckSel').value;save();const t=!$('vL').classList.contains('hide')?'L':'R';tab(t)};
+const pic=c=>c.img?`<img class="pic" src="${c.img}" alt="">`:'';
+const trl=(c,front)=>c.extr&&!(front&&c.hideTr)?`<div class="tr">（${esc(c.extr)}）</div>`:'';
+function front(c){
+  if(hasCloze(c))return `${pic(c)}<div class="sent">${rb(c.ex,'blank')}</div>${trl(c,1)}`;
+  return `${pic(c)}<div><span class="word">${rb(c.word)}</span></div>`;
+}
+function back(c){
+  return `${hasCloze(c)?`${pic(c)}<div class="sent">${rb(c.ex,'show')}<button class="spk" data-say="e">🔊</button></div>${trl(c)}<hr class="sep">`:pic(c)}
+   <div><span class="word">${rb(c.word)}</span><span class="read">${esc(c.read)}</span><button class="spk" data-say="w">🔊</button></div>
+   ${c.masu?`<div class="row"><span class="lab">ます形</span><span class="masu">${rb(c.masu)}</span></div>`:''}
+   <div class="row"><span class="lab">意義</span>${esc(c.mean)}</div>
+   ${c.coll?`<div class="row"><span class="lab">搭配</span>${rb(c.coll)}</div>`:''}
+   ${c.note?`<div class="row"><span class="lab">補充</span>${esc(c.note)}</div>`:''}
+   ${!hasCloze(c)&&c.ex?`<div class="row"><span class="lab" style="color:var(--ac)">例句</span><button class="spk" data-say="e">🔊</button><div>${rb(c.ex)}</div>${trl(c)}</div>`:''}`;
+}
+function next(c,r){
+  let e=c.ease,i;
+  if(r===0)return{ease:Math.max(1.3,e-.2),ivl:0,reps:0,mins:1};
+  if(r===1){e=Math.max(1.3,e-.15);i=c.reps===0?1:Math.max(1,Math.round(c.ivl*1.2))}
+  else if(r===2){i=c.reps===0?1:c.reps===1?3:Math.round(c.ivl*e)}
+  else{e+=.15;i=c.reps===0?3:c.reps===1?6:Math.round(c.ivl*e*1.3)}
+  return{ease:e,ivl:i,reps:c.reps+1}}
+const fmt=n=>n.mins?'1 分鐘':n.ivl+' 天';
+function renderReview(){
+  const pool=S.cards.filter(inDeck),due=pool.filter(c=>c.due<=Date.now()).length;
+  $('stat').textContent=`待複習 ${due} ／ 共 ${pool.length}`;
+  const box=$('rv');
+  if(!queue.length){
+    const nx=pool.filter(c=>c.due>Date.now()).sort((a,b)=>a.due-b.due)[0];
+    box.innerHTML=`<div class="empty">🎉 這個字卡集目前沒有需要複習的字卡。${nx?`<br>下一張將於 ${new Date(nx.due).toLocaleString('zh-TW')} 到期。`:'<br>去「新增字卡」加入一些吧！'}</div>`;cur=null;return}
+  cur=find(queue[0]);
+  box.innerHTML=`<div class="card">${shown?back(cur):front(cur)}</div>`+(shown?`<div class="rate">
+   <button data-r="0">忘記<small>1 分鐘後</small></button>
+   <button data-r="1">困難<small>${fmt(next(cur,1))}</small></button>
+   <button data-r="2">良好<small>${fmt(next(cur,2))}</small></button>
+   <button data-r="3">簡單<small>${fmt(next(cur,3))}</small></button></div>`:`<button class="pri" style="width:100%" data-show="1">顯示答案</button><p class="hint">先試著想出空格該填什麼，再翻面核對。</p>`);
+}
+$('rv').addEventListener('click',ev=>{
+  const t=ev.target.closest('button');if(!t||!cur)return;
+  if(t.dataset.show){shown=true;renderReview();say(hasCloze(cur)?cur.ex:cur.read||cur.word);return}
+  if(t.dataset.say){say(t.dataset.say==='w'?(cur.read||cur.word):cur.ex);return}
+  if(t.dataset.r!==undefined){
+    const r=+t.dataset.r,n=next(cur,r);
+    cur.ease=n.ease;cur.ivl=n.ivl;cur.reps=n.reps;cur.due=Date.now()+(n.mins?n.mins*6e4:n.ivl*DAY);
+    queue.shift();if(r===0)queue.push(cur.id);
+    save();shown=false;renderReview()}
+});
+function renderList(){
+  $('decks').innerHTML=S.decks.map(d=>`<div class="li"><b>${esc(d.name)}</b><span>${S.cards.filter(c=>c.deck===d.id).length} 張</span><button data-dd="${d.id}">刪除</button></div>`).join('')||'<div class="hint">還沒有字卡集</div>';
+  const cs=S.cards.filter(inDeck);
+  $('list').innerHTML=`<b>字卡（${S.sel==='all'?'全部':esc((S.decks.find(d=>d.id===S.sel)||{}).name)}）</b>`+(cs.length?cs.map(c=>`<div class="li"><b>${rb(c.word)}</b><small>${esc(c.mean).slice(0,14)}</small><span>${c.due<=Date.now()?'待複習':Math.ceil((c.due-Date.now())/DAY)+' 天後'}</span><button data-e="${c.id}">編輯</button><button data-d="${c.id}">刪除</button></div>`).join(''):'<div class="empty">這裡還沒有字卡</div>');
+  $('stat').textContent=`共 ${cs.length} 張`}
+function arm(t,key,fn){if(t.dataset.arm){fn()}else{t.dataset.arm=1;t.textContent='再按確認'}}
+$('vL').addEventListener('click',ev=>{
+  const t=ev.target.closest('button');if(!t)return;
+  if(t.dataset.d)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.id!==t.dataset.d);save();renderList()});
+  if(t.dataset.dd)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.deck!==t.dataset.dd);S.decks=S.decks.filter(d=>d.id!==t.dataset.dd);save();drawDecks();renderList()});
+  if(t.dataset.e){editing=t.dataset.e;const c=find(editing);
+    ['deck','word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=c[k]||'');setImg(c.img||'');$('f_hide').checked=!!c.hideTr;
+    $('ftitle').textContent='編輯字卡';$('cancel').classList.remove('hide');tab('A',true)}
+});
+$('addDeck').onclick=()=>{const n=$('newDeck').value.trim();if(!n)return;const d={id:'d'+Date.now(),name:n};S.decks.push(d);S.sel=d.id;$('newDeck').value='';save();drawDecks();renderList()};
+let editing=null;
+function clearForm(){['word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
+$('cancel').onclick=()=>{clearForm();tab('L')};
+$('save').onclick=()=>{
+  const g=k=>$('f_'+k).value.trim();
+  if(!g('word')||!g('mean')){alert('請至少填寫單字與意義');return}
+  if(!S.decks.length){alert('請先到「字卡集／字卡庫」建立一個字卡集');return}
+  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked};
+  if(editing)Object.assign(find(editing),d);
+  else S.cards.push({...d,id:'c'+Date.now(),ease:2.5,ivl:0,reps:0,due:0});
+  save();clearForm();tab('L')};
+$('exp').onclick=()=>{$('io').classList.remove('hide');$('io').value=JSON.stringify(S,null,1);$('impGo').classList.add('hide')};
+$('imp').onclick=()=>{$('io').classList.remove('hide');$('io').value='';$('impGo').classList.remove('hide')};
+$('impGo').onclick=()=>{try{let a=JSON.parse($('io').value);if(Array.isArray(a))a={decks:[{id:'d0',name:'匯入'}],cards:a.map(c=>({...c,deck:'d0'})),sel:'all'};if(!a.cards||!a.decks)throw 0;S=a;save();drawDecks();renderList();$('io').classList.add('hide');$('impGo').classList.add('hide')}catch(e){alert('JSON 格式不正確')}};
+function tab(t,keepForm){
+  ['R','L','A'].forEach(k=>{$('v'+k).classList.toggle('hide',k!==t);$('t'+k).classList.toggle('on',k===t)});
+  $('deckbar').classList.toggle('hide',t==='A');
+  if(t==='R'){buildQueue();shown=false;renderReview()}
+  if(t==='L'){drawDecks();renderList()}
+}
+$('tR').onclick=()=>tab('R');$('tL').onclick=()=>tab('L');
+$('tA').onclick=()=>{clearForm();tab('A')};
+let curImg='';
+function setImg(v){curImg=v;$('f_pw').classList.toggle('hide',!v);if(v)$('f_prev').src=v;else $('f_prev').removeAttribute('src');$('f_file').value=''}
+$('f_rm').onclick=()=>setImg('');
+$('f_file').onchange=()=>{
+  const f=$('f_file').files[0];if(!f)return;
+  const fr=new FileReader();
+  fr.onload=()=>{const im=new Image();
+    im.onload=()=>{const m=640,k=Math.min(1,m/Math.max(im.width,im.height));
+      const cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);
+      cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+      setImg(cv.toDataURL('image/jpeg',.8))};
+    im.onerror=()=>alert('無法讀取這張圖片');
+    im.src=fr.result};
+  fr.readAsDataURL(f)};
+drawDecks();tab('R');
+</script>
+</body>
+</html>
