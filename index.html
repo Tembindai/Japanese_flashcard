@@ -67,6 +67,11 @@ textarea{min-height:60px;resize:vertical}
       <b>語音設定</b>
       <label>內建日語語音（Edge 的 Natural 語音通常最自然；有上傳音檔的字卡會優先播放音檔）</label>
       <div class="inl"><select id="voiceSel"></select><button id="voiceTest" style="white-space:nowrap">試聽</button></div>
+      <label>複習時翻面後自動播放</label>
+      <select id="autoSel"><option value="f">聲音 1（女聲）</option><option value="m">聲音 2（男聲）</option><option value="r">隨機</option><option value="off">不自動播放</option></select>
+      <label>批次匯入音檔（檔名需為「字卡編號_w_1.mp3」「字卡編號_w_2.mp3」「字卡編號_e_1.mp3」「字卡編號_e_2.mp3」，1＝女聲、2＝男聲；舊的「字卡編號_w.mp3」視為聲音 1，可一次選取全部）</label>
+      <input type="file" id="batchAu" accept="audio/*" multiple>
+      <div class="hint" id="batchMsg"></div>
     </div>
     <div class="card">
       <b>字卡集</b>
@@ -95,12 +100,20 @@ textarea{min-height:60px;resize:vertical}
       <label>圖片（選填，顯示在正面；上傳後會自動縮小並存在瀏覽器）</label>
       <input type="file" id="f_file" accept="image/*">
       <div id="f_pw" class="hide"><img id="f_prev" class="pic" alt=""><button id="f_rm">移除圖片</button></div>
-      <label>單字音檔（選填，mp3／wav，500 KB 以下）</label>
+      <label>單字音檔・聲音 1（女聲，選填，mp3／wav，500 KB 以下）</label>
       <input type="file" id="f_aw" accept="audio/*"><span class="hint" id="f_aw_s"></span> <button id="f_aw_x" class="hide">移除</button>
-      <label>例句音檔（選填，mp3／wav，500 KB 以下）</label>
+      <label>例句音檔・聲音 1（女聲，選填，mp3／wav，500 KB 以下）</label>
       <input type="file" id="f_ae" accept="audio/*"><span class="hint" id="f_ae_s"></span> <button id="f_ae_x" class="hide">移除</button>
+      <label>單字音檔・聲音 2（男聲，選填）</label>
+      <input type="file" id="f_aw2" accept="audio/*"><span class="hint" id="f_aw2_s"></span> <button id="f_aw2_x" class="hide">移除</button>
+      <label>例句音檔・聲音 2（男聲，選填）</label>
+      <input type="file" id="f_ae2" accept="audio/*"><span class="hint" id="f_ae2_s"></span> <button id="f_ae2_x" class="hide">移除</button>
       <p class="hint">語音會優先用 [ ] 內的假名朗讀，所以多音字（如 上、生、行）請標註讀音，就不會唸錯。沒有 {{ }} 的字卡，正面會直接顯示單字。</p>
       <button class="pri" id="save">儲存</button> <button id="cancel" class="hide">取消編輯</button>
+    </div>
+    <div class="card" id="prevCard"><b>預覽</b>
+      <div class="hint" style="margin-top:8px">正面</div><div id="pvF"></div>
+      <hr class="sep"><div class="hint">背面（按 🔊 可試聽）</div><div id="pvB"></div>
     </div>
   </section>
 </main>
@@ -146,6 +159,7 @@ function drawDecks(){
   const keep=$('f_deck').value;$('f_deck').innerHTML=opts;if(keep)$('f_deck').value=keep;
 }
 $('deckSel').onchange=()=>{S.sel=$('deckSel').value;save();const t=!$('vL').classList.contains('hide')?'L':'R';tab(t)};
+const spk=(c,k)=>c['a'+k+'2']?`<button class="spk" data-say="${k}">🔊 女</button><button class="spk" data-say="${k}2">🔊 男</button>`:`<button class="spk" data-say="${k}">🔊</button>`;
 const pic=c=>c.img?`<img class="pic" src="${c.img}" alt="">`:'';
 const trl=(c,front)=>c.extr&&!(front&&c.hideTr)?`<div class="tr">（${esc(c.extr)}）</div>`:'';
 function front(c){
@@ -153,22 +167,22 @@ function front(c){
   return `${pic(c)}<div><span class="word">${rb(c.word)}</span></div>`;
 }
 function back(c){
-  return `${hasCloze(c)?`${pic(c)}<div class="sent">${rb(c.ex,'show')}<button class="spk" data-say="e">🔊</button></div>${trl(c)}<hr class="sep">`:pic(c)}
-   <div><span class="word">${rb(c.word)}</span><span class="read">${esc(c.read)}</span><button class="spk" data-say="w">🔊</button></div>
+  return `${hasCloze(c)?`${pic(c)}<div class="sent">${rb(c.ex,'show')}${spk(c,'e')}</div>${trl(c)}<hr class="sep">`:pic(c)}
+   <div><span class="word">${rb(c.word)}</span><span class="read">${esc(c.read)}</span>${spk(c,'w')}</div>
    ${c.masu?`<div class="row"><span class="lab">ます形</span><span class="masu">${rb(c.masu)}</span></div>`:''}
    <div class="row"><span class="lab">意義</span>${esc(c.mean)}</div>
    ${c.coll?`<div class="row"><span class="lab">搭配</span>${rb(c.coll)}</div>`:''}
    ${c.note?`<div class="row"><span class="lab">補充</span>${esc(c.note)}</div>`:''}
-   ${!hasCloze(c)&&c.ex?`<div class="row"><span class="lab" style="color:var(--ac)">例句</span><button class="spk" data-say="e">🔊</button><div>${rb(c.ex)}</div>${trl(c)}</div>`:''}`;
+   ${!hasCloze(c)&&c.ex?`<div class="row"><span class="lab" style="color:var(--ac)">例句</span>${spk(c,'e')}<div>${rb(c.ex)}</div>${trl(c)}</div>`:''}`;
 }
 function next(c,r){
   let e=c.ease,i;
   if(r===0)return{ease:Math.max(1.3,e-.2),ivl:0,reps:0,mins:1};
-  if(r===1){e=Math.max(1.3,e-.15);i=c.reps===0?1:Math.max(1,Math.round(c.ivl*1.2))}
+  if(r===1){e=Math.max(1.3,e-.15);if(c.reps===0)return{ease:e,ivl:0,reps:0,mins:10};if(c.ivl<=2)return{ease:e,ivl:c.ivl,reps:c.reps,mins:240};i=Math.round(c.ivl*1.2)}
   else if(r===2){i=c.reps===0?1:c.reps===1?3:Math.round(c.ivl*e)}
   else{e+=.15;i=c.reps===0?3:c.reps===1?6:Math.round(c.ivl*e*1.3)}
   return{ease:e,ivl:i,reps:c.reps+1}}
-const fmt=n=>n.mins?'1 分鐘':n.ivl+' 天';
+const fmt=n=>n.mins?(n.mins<60?n.mins+' 分鐘':n.mins/60+' 小時'):n.ivl+' 天';
 function renderReview(){
   const pool=S.cards.filter(inDeck),due=pool.filter(c=>c.due<=Date.now()).length;
   $('stat').textContent=`待複習 ${due} ／ 共 ${pool.length}`;
@@ -185,7 +199,7 @@ function renderReview(){
 }
 $('rv').addEventListener('click',ev=>{
   const t=ev.target.closest('button');if(!t||!cur)return;
-  if(t.dataset.show){shown=true;renderReview();playCard(cur,hasCloze(cur)?'e':'w');return}
+  if(t.dataset.show){shown=true;renderReview();autoPlay(cur);return}
   if(t.dataset.say){playCard(cur,t.dataset.say);return}
   if(t.dataset.r!==undefined){
     const r=+t.dataset.r,n=next(cur,r);
@@ -193,8 +207,9 @@ $('rv').addEventListener('click',ev=>{
     queue.shift();if(r===0)queue.push(cur.id);
     save();shown=false;renderReview()}
 });
+let renaming=null;
 function renderList(){
-  $('decks').innerHTML=S.decks.map(d=>`<div class="li"><b>${esc(d.name)}</b><span>${S.cards.filter(c=>c.deck===d.id).length} 張</span><button data-dd="${d.id}">刪除</button></div>`).join('')||'<div class="hint">還沒有字卡集</div>';
+  $('decks').innerHTML=S.decks.map(d=>d.id===renaming?`<div class="li"><input id="rn" value="${esc(d.name).replace(/"/g,'&quot;')}"><button data-ds="${d.id}" class="pri" style="white-space:nowrap">儲存</button><button data-dx="1" style="white-space:nowrap">取消</button></div>`:`<div class="li"><b>${esc(d.name)}</b><span>${S.cards.filter(c=>c.deck===d.id).length} 張</span><button data-dr="${d.id}">改名</button><button data-dd="${d.id}">刪除</button></div>`).join('')||'<div class="hint">還沒有字卡集</div>';
   const cs=S.cards.filter(inDeck);
   $('list').innerHTML=`<b>字卡（${S.sel==='all'?'全部':esc((S.decks.find(d=>d.id===S.sel)||{}).name)}）</b>`+(cs.length?cs.map(c=>`<div class="li"><b>${rb(c.word)}</b><small>${esc(c.mean).slice(0,14)}</small><span>${c.due<=Date.now()?'待複習':Math.ceil((c.due-Date.now())/DAY)+' 天後'}</span><button data-e="${c.id}">編輯</button><button data-d="${c.id}">刪除</button></div>`).join(''):'<div class="empty">這裡還沒有字卡</div>');
   $('stat').textContent=`共 ${cs.length} 張`}
@@ -202,20 +217,24 @@ function arm(t,key,fn){if(t.dataset.arm){fn()}else{t.dataset.arm=1;t.textContent
 $('vL').addEventListener('click',ev=>{
   const t=ev.target.closest('button');if(!t)return;
   if(t.dataset.d)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.id!==t.dataset.d);save();renderList()});
+  if(t.dataset.dr){renaming=t.dataset.dr;renderList();const r=$('rn');if(r){r.focus();r.select()}return}
+  if(t.dataset.dx){renaming=null;renderList();return}
+  if(t.dataset.ds){const n=$('rn').value.trim();if(n){S.decks.find(d=>d.id===t.dataset.ds).name=n;save()}renaming=null;drawDecks();renderList();return}
   if(t.dataset.dd)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.deck!==t.dataset.dd);S.decks=S.decks.filter(d=>d.id!==t.dataset.dd);save();drawDecks();renderList()});
   if(t.dataset.e){editing=t.dataset.e;const c=find(editing);
-    ['deck','word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=c[k]||'');setImg(c.img||'');$('f_hide').checked=!!c.hideTr;setAu('w',c.aw||'');setAu('e',c.ae||'');
+    ['deck','word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=c[k]||'');setImg(c.img||'');$('f_hide').checked=!!c.hideTr;setAu('w',c.aw||'');setAu('e',c.ae||'');setAu('w2',c.aw2||'');setAu('e2',c.ae2||'');
     $('ftitle').textContent='編輯字卡';$('cancel').classList.remove('hide');tab('A',true)}
 });
+$('decks').addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='rn'){const b=document.querySelector('[data-ds]');if(b)b.click()}});
 $('addDeck').onclick=()=>{const n=$('newDeck').value.trim();if(!n)return;const d={id:'d'+Date.now(),name:n};S.decks.push(d);S.sel=d.id;$('newDeck').value='';save();drawDecks();renderList()};
 let editing=null;
-function clearForm(){['word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;setAu('w','');setAu('e','');editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
+function clearForm(){['word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;setAu('w','');setAu('e','');setAu('w2','');setAu('e2','');editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
 $('cancel').onclick=()=>{clearForm();tab('L')};
 $('save').onclick=()=>{
   const g=k=>$('f_'+k).value.trim();
   if(!g('word')||!g('mean')){alert('請至少填寫單字與意義');return}
   if(!S.decks.length){alert('請先到「字卡集／字卡庫」建立一個字卡集');return}
-  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e};
+  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2};
   if(editing)Object.assign(find(editing),d);
   else S.cards.push({...d,id:'c'+Date.now(),ease:2.5,ivl:0,reps:0,due:0});
   save();clearForm();tab('L')};
@@ -231,7 +250,7 @@ function tab(t,keepForm){
 $('tR').onclick=()=>tab('R');$('tL').onclick=()=>tab('L');
 $('tA').onclick=()=>{clearForm();tab('A')};
 let curImg='';
-function setImg(v){curImg=v;$('f_pw').classList.toggle('hide',!v);if(v)$('f_prev').src=v;else $('f_prev').removeAttribute('src');$('f_file').value=''}
+function setImg(v){curImg=v;updatePreview();$('f_pw').classList.toggle('hide',!v);if(v)$('f_prev').src=v;else $('f_prev').removeAttribute('src');$('f_file').value=''}
 $('f_rm').onclick=()=>setImg('');
 $('f_file').onchange=()=>{
   const f=$('f_file').files[0];if(!f)return;
@@ -244,16 +263,20 @@ $('f_file').onchange=()=>{
     im.onerror=()=>alert('無法讀取這張圖片');
     im.src=fr.result};
   fr.readAsDataURL(f)};
-let curAu={w:'',e:''};
-function setAu(k,v){curAu[k]=v;$('f_a'+k+'_s').textContent=v?' 已附音檔（約 '+Math.round(v.length*0.75/1024)+' KB）':'';$('f_a'+k+'_x').classList.toggle('hide',!v);$('f_a'+k).value=''}
-['w','e'].forEach(k=>{
+let curAu={w:'',e:'',w2:'',e2:''};
+function setAu(k,v){curAu[k]=v;$('f_a'+k+'_s').textContent=v?' 已附音檔（約 '+Math.round(v.length*0.75/1024)+' KB）':'';$('f_a'+k+'_x').classList.toggle('hide',!v);$('f_a'+k).value='';updatePreview()}
+['w','e','w2','e2'].forEach(k=>{
   $('f_a'+k+'_x').onclick=()=>setAu(k,'');
   $('f_a'+k).onchange=()=>{const f=$('f_a'+k).files[0];if(!f)return;
     if(f.size>500*1024){alert('音檔請小於 500 KB，請先剪短或壓縮');$('f_a'+k).value='';return}
     const fr=new FileReader();fr.onload=()=>setAu(k,fr.result);fr.readAsDataURL(f)}});
 let aud=null;
+function autoPlay(c){let m='f';try{m=localStorage.getItem('jp-auto')||'f'}catch(e){}
+  if(m==='off')return;const k=hasCloze(c)?'e':'w';
+  let s=k;if(c['a'+k+'2']&&(m==='m'||(m==='r'&&Math.random()<.5)))s=k+'2';
+  playCard(c,s)}
 function playCard(c,k){
-  const fb=()=>say(k==='w'?(c.read||c.word):c.ex),u=k==='w'?c.aw:c.ae;
+  const b=k[0],fb=()=>say(b==='w'?(c.read||c.word):c.ex),u=c['a'+k];
   if(!u){fb();return}
   try{if(aud)aud.pause();aud=new Audio(u);aud.play().catch(fb)}catch(e){fb()}
 }
@@ -263,6 +286,26 @@ function fillVoices(){
   s.innerHTML=v.length?v.map(x=>`<option>${esc(x.name)}</option>`).join(''):'<option>找不到日語語音</option>';
   if(voice)s.value=voice.name}
 $('voiceSel').onchange=()=>{try{localStorage.setItem('jp-voice',$('voiceSel').value)}catch(e){}pickVoice()};
+$('batchAu').onchange=async()=>{
+  const fs=[...$('batchAu').files];let ok=0;const miss=[],big=[];
+  $('batchMsg').textContent='匯入中…';
+  for(const f of fs){
+    const m=f.name.match(/^(.+)_([we])(?:_([12]))?\.[^.]+$/),c=m&&find(m[1]);
+    if(!c){miss.push(f.name);continue}
+    if(f.size>500*1024){big.push(f.name);continue}
+    c['a'+m[2]+(m[3]==='2'?'2':'')]=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f)});
+    ok++}
+  save();$('batchAu').value='';
+  $('batchMsg').textContent=`已匯入 ${ok} 個音檔`+(miss.length?`；找不到對應字卡：${miss.slice(0,5).join('、')}${miss.length>5?'…':''}`:'')+(big.length?`；超過 500 KB 略過：${big.length} 個`:'');
+};
+try{$('autoSel').value=localStorage.getItem('jp-auto')||'f'}catch(e){}
+$('autoSel').onchange=()=>{try{localStorage.setItem('jp-auto',$('autoSel').value)}catch(e){}};
+function previewCard(){const g=k=>$('f_'+k).value.trim();return{word:g('word')||'（單字）',read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean')||'（意義）',coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2}}
+function updatePreview(){const c=previewCard();
+  $('pvF').innerHTML=front(c)+(c.ex&&!hasCloze(c)?'<div class="hint">例句裡沒有 {{ }}，所以正面直接顯示單字。</div>':'');
+  $('pvB').innerHTML=back(c)}
+$('vA').addEventListener('input',updatePreview);$('vA').addEventListener('change',updatePreview);
+$('prevCard').addEventListener('click',ev=>{const t=ev.target.closest('button');if(t&&t.dataset.say)playCard(previewCard(),t.dataset.say)});
 $('voiceTest').onclick=()=>say('お茶[ちゃ]を入[い]れる前[まえ]に、お湯[ゆ]を沸[わ]かします。');
 
 const PK=[
