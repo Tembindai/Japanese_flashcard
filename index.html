@@ -64,6 +64,11 @@ textarea{min-height:60px;resize:vertical}
 
   <section id="vL" class="hide">
     <div class="card">
+      <b>語音設定</b>
+      <label>內建日語語音（Edge 的 Natural 語音通常最自然；有上傳音檔的字卡會優先播放音檔）</label>
+      <div class="inl"><select id="voiceSel"></select><button id="voiceTest" style="white-space:nowrap">試聽</button></div>
+    </div>
+    <div class="card">
       <b>字卡集</b>
       <div id="decks"></div>
       <div class="inl" style="margin-top:12px"><input id="newDeck" placeholder="新字卡集名稱，例如：N4 動詞"><button id="addDeck" class="pri" style="white-space:nowrap">建立</button></div>
@@ -90,6 +95,10 @@ textarea{min-height:60px;resize:vertical}
       <label>圖片（選填，顯示在正面；上傳後會自動縮小並存在瀏覽器）</label>
       <input type="file" id="f_file" accept="image/*">
       <div id="f_pw" class="hide"><img id="f_prev" class="pic" alt=""><button id="f_rm">移除圖片</button></div>
+      <label>單字音檔（選填，mp3／wav，500 KB 以下）</label>
+      <input type="file" id="f_aw" accept="audio/*"><span class="hint" id="f_aw_s"></span> <button id="f_aw_x" class="hide">移除</button>
+      <label>例句音檔（選填，mp3／wav，500 KB 以下）</label>
+      <input type="file" id="f_ae" accept="audio/*"><span class="hint" id="f_ae_s"></span> <button id="f_ae_x" class="hide">移除</button>
       <p class="hint">語音會優先用 [ ] 內的假名朗讀，所以多音字（如 上、生、行）請標註讀音，就不會唸錯。沒有 {{ }} 的字卡，正面會直接顯示單字。</p>
       <button class="pri" id="save">儲存</button> <button id="cancel" class="hide">取消編輯</button>
     </div>
@@ -108,7 +117,7 @@ try{
   if(r)S=JSON.parse(r);
   else if(o){S={decks:[{id:'d0',name:'我的字卡'}],cards:JSON.parse(o).map(c=>({...c,deck:'d0'})),sel:'all'}}
 }catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('瀏覽器儲存空間已滿，最新的變更可能沒有存下來。請移除一些圖片或音檔，並先匯出 JSON 備份。')}};
 const esc=s=>String(s||'').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
 function rb(s,mode){ // mode: 'blank' | 'show' | undefined(strip braces)
   s=String(s||'').replace(/\{\{(.+?)\}\}/g,(m,a)=>mode==='blank'?'\u0003':'\u0001'+a+'\u0002');
@@ -118,7 +127,7 @@ function rb(s,mode){ // mode: 'blank' | 'show' | undefined(strip braces)
 // 朗讀文字：有標註的漢字一律改用假名，避免多音字誤讀
 const sp=s=>String(s||'').replace(/\{\{|\}\}/g,'').replace(/[一-龠々]+\[([^\]]+)\]/g,'$1').replace(/\[[^\]]*\]/g,'');
 let voice=null;
-function pickVoice(){const v=speechSynthesis.getVoices().filter(x=>x.lang.toLowerCase().replace('_','-').startsWith('ja'));voice=v.find(x=>/kyoko|o-ren|google|premium|enhanced/i.test(x.name))||v[0]||null}
+function pickVoice(){const v=speechSynthesis.getVoices().filter(x=>x.lang.toLowerCase().replace('_','-').startsWith('ja'));let p='';try{p=localStorage.getItem('jp-voice')||''}catch(e){}voice=v.find(x=>x.name===p)||v.find(x=>/natural|kyoko|o-ren|google|premium|enhanced/i.test(x.name))||v[0]||null;fillVoices()}
 if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
 function say(t){
   if(!('speechSynthesis' in window)){alert('此瀏覽器不支援語音朗讀');return}
@@ -176,8 +185,8 @@ function renderReview(){
 }
 $('rv').addEventListener('click',ev=>{
   const t=ev.target.closest('button');if(!t||!cur)return;
-  if(t.dataset.show){shown=true;renderReview();say(hasCloze(cur)?cur.ex:cur.read||cur.word);return}
-  if(t.dataset.say){say(t.dataset.say==='w'?(cur.read||cur.word):cur.ex);return}
+  if(t.dataset.show){shown=true;renderReview();playCard(cur,hasCloze(cur)?'e':'w');return}
+  if(t.dataset.say){playCard(cur,t.dataset.say);return}
   if(t.dataset.r!==undefined){
     const r=+t.dataset.r,n=next(cur,r);
     cur.ease=n.ease;cur.ivl=n.ivl;cur.reps=n.reps;cur.due=Date.now()+(n.mins?n.mins*6e4:n.ivl*DAY);
@@ -195,24 +204,24 @@ $('vL').addEventListener('click',ev=>{
   if(t.dataset.d)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.id!==t.dataset.d);save();renderList()});
   if(t.dataset.dd)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.deck!==t.dataset.dd);S.decks=S.decks.filter(d=>d.id!==t.dataset.dd);save();drawDecks();renderList()});
   if(t.dataset.e){editing=t.dataset.e;const c=find(editing);
-    ['deck','word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=c[k]||'');setImg(c.img||'');$('f_hide').checked=!!c.hideTr;
+    ['deck','word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=c[k]||'');setImg(c.img||'');$('f_hide').checked=!!c.hideTr;setAu('w',c.aw||'');setAu('e',c.ae||'');
     $('ftitle').textContent='編輯字卡';$('cancel').classList.remove('hide');tab('A',true)}
 });
 $('addDeck').onclick=()=>{const n=$('newDeck').value.trim();if(!n)return;const d={id:'d'+Date.now(),name:n};S.decks.push(d);S.sel=d.id;$('newDeck').value='';save();drawDecks();renderList()};
 let editing=null;
-function clearForm(){['word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
+function clearForm(){['word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;setAu('w','');setAu('e','');editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
 $('cancel').onclick=()=>{clearForm();tab('L')};
 $('save').onclick=()=>{
   const g=k=>$('f_'+k).value.trim();
   if(!g('word')||!g('mean')){alert('請至少填寫單字與意義');return}
   if(!S.decks.length){alert('請先到「字卡集／字卡庫」建立一個字卡集');return}
-  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked};
+  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e};
   if(editing)Object.assign(find(editing),d);
   else S.cards.push({...d,id:'c'+Date.now(),ease:2.5,ivl:0,reps:0,due:0});
   save();clearForm();tab('L')};
 $('exp').onclick=()=>{$('io').classList.remove('hide');$('io').value=JSON.stringify(S,null,1);$('impGo').classList.add('hide')};
 $('imp').onclick=()=>{$('io').classList.remove('hide');$('io').value='';$('impGo').classList.remove('hide')};
-$('impGo').onclick=()=>{try{let a=JSON.parse($('io').value);if(Array.isArray(a))a={decks:[{id:'d0',name:'匯入'}],cards:a.map(c=>({...c,deck:'d0'})),sel:'all'};if(!a.cards||!a.decks)throw 0;S=a;save();drawDecks();renderList();$('io').classList.add('hide');$('impGo').classList.add('hide')}catch(e){alert('JSON 格式不正確')}};
+$('impGo').onclick=()=>{try{let a=JSON.parse($('io').value);if(Array.isArray(a))a={decks:[{id:'d0',name:'匯入'}],cards:a.map(c=>({...c,deck:'d0'})),sel:'all'};if(!a.cards||!a.decks)throw 0;S=a;S.packs=S.packs||['pk1','pk2'];save();drawDecks();renderList();$('io').classList.add('hide');$('impGo').classList.add('hide')}catch(e){alert('JSON 格式不正確')}};
 function tab(t,keepForm){
   ['R','L','A'].forEach(k=>{$('v'+k).classList.toggle('hide',k!==t);$('t'+k).classList.toggle('on',k===t)});
   $('deckbar').classList.toggle('hide',t==='A');
@@ -235,6 +244,57 @@ $('f_file').onchange=()=>{
     im.onerror=()=>alert('無法讀取這張圖片');
     im.src=fr.result};
   fr.readAsDataURL(f)};
+let curAu={w:'',e:''};
+function setAu(k,v){curAu[k]=v;$('f_a'+k+'_s').textContent=v?' 已附音檔（約 '+Math.round(v.length*0.75/1024)+' KB）':'';$('f_a'+k+'_x').classList.toggle('hide',!v);$('f_a'+k).value=''}
+['w','e'].forEach(k=>{
+  $('f_a'+k+'_x').onclick=()=>setAu(k,'');
+  $('f_a'+k).onchange=()=>{const f=$('f_a'+k).files[0];if(!f)return;
+    if(f.size>500*1024){alert('音檔請小於 500 KB，請先剪短或壓縮');$('f_a'+k).value='';return}
+    const fr=new FileReader();fr.onload=()=>setAu(k,fr.result);fr.readAsDataURL(f)}});
+let aud=null;
+function playCard(c,k){
+  const fb=()=>say(k==='w'?(c.read||c.word):c.ex),u=k==='w'?c.aw:c.ae;
+  if(!u){fb();return}
+  try{if(aud)aud.pause();aud=new Audio(u);aud.play().catch(fb)}catch(e){fb()}
+}
+function fillVoices(){
+  if(!('speechSynthesis' in window))return;
+  const s=$('voiceSel'),v=speechSynthesis.getVoices().filter(x=>/^ja/i.test(x.lang.replace('_','-')));
+  s.innerHTML=v.length?v.map(x=>`<option>${esc(x.name)}</option>`).join(''):'<option>找不到日語語音</option>';
+  if(voice)s.value=voice.name}
+$('voiceSel').onchange=()=>{try{localStorage.setItem('jp-voice',$('voiceSel').value)}catch(e){}pickVoice()};
+$('voiceTest').onclick=()=>say('お茶[ちゃ]を入[い]れる前[まえ]に、お湯[ゆ]を沸[わ]かします。');
+
+const PK=[
+["乾[かわ]く","かわく","乾[かわ]きます","變乾、乾燥","洗濯物[せんたくもの]が乾[かわ]く（洗好的衣服乾了）／ 髪[かみ]が乾[かわ]く（頭髮乾了）／ ペンキが乾[かわ]く（油漆乾了）","自動詞。表示物體本身的水分蒸發而自然變乾，主語通常用「が」標示。對應他動詞為「乾かす」。","天気[てんき]がいいので、洗濯物[せんたくもの]がすぐ{{乾[かわ]きます}}。","因為天氣很好，洗好的衣服很快就乾了。"],
+["乾[かわ]かす","かわかす","乾[かわ]かします","弄乾、烘乾、曬乾、吹乾","洗濯物[せんたくもの]を乾[かわ]かす（曬乾／烘乾衣物）／ 髪[かみ]を乾[かわ]かす（吹乾頭髮）／ 傘[かさ]を乾[かわ]かす（晾乾雨傘）","他動詞。指人藉由太陽、風或吹風機等外力使物體變乾，受影響的對象用「を」標示。對應自動詞為「乾く」。","お風[ふ]呂[ろ]から出[で]たら、すぐドライヤーで髪[かみ]を{{乾[かわ]かします}}。","洗完澡出來後，馬上用吹風機把頭髮吹乾。"],
+["直[なお]る","なおる","直[なお]ります","修好、恢復正常、改正","時計[とけい]が直[なお]る（手錶／時鐘修好了）／ パソコンが直[なお]る（電腦修好了）／ 癖[くせ]が直[なお]る（壞習慣改掉了）","自動詞。用於物品故障修復、時間誤差恢復正常或習慣改正；若指疾病痊癒，漢字通常寫作「治る」。對應他動詞為「直す」。","修理[しゅうり]に出[だ]していた時計[とけい]がようやく{{直[なお]りました}}。","送去修理的手錶終於修好了。"],
+["直[なお]す","なおす","直[なお]します","修理、改正、調整","時計[とけい]を直[なお]す（修手錶／調時間）／ 間違[まちが]いを直[なお]す（訂正錯誤）／ 姿勢[しせい]を直[なお]す（端正姿勢）","他動詞。由人主動修理故障物品、調整時間或修改錯誤，受影響的對象用「を」標示。若指治病則寫作「治す」。對應自動詞為「直る」。","時計[とけい]が遅[おく]れていたので、正[ただ]しい時間[じかん]に{{直[なお]しました}}。","因為手錶慢了，所以調成了正確的時間。"],
+["治[なお]る","なおる","治[なお]ります","痊癒、好轉","病気[びょうき]が治[なお]る（病好了）／ 風邪[かぜ]が治[なお]る（感冒好了）／ 傷[きず]が治[なお]る（傷口癒合）","自動詞。專門用於疾病、感冒或傷口等身體健康狀況自然恢復正常，主語用「が」標示。對應他動詞為「治す」。","ゆっくり休[やす]んだおかげで、風邪[かぜ]がすっかり{{治[なお]りました}}。","多虧好好休息，感冒已經完全好了。"],
+["治[なお]す","なおす","治[なお]します","治好、醫治","病気[びょうき]を治[なお]す（治病）／ 虫歯[むしば]を治[なお]す（治療蛀牙）／ けがを治[なお]す（治好外傷）","他動詞。指醫生、藥物或人主動治療並使疾病、傷痛痊癒，受影響的對象用「を」標示。對應自動詞為「治る」。","早[はや]く病院[びょういん]へ行[い]って、病気[びょうき]を{{治[なお]した}}ほうがいいですよ。","最好早點去醫院把病治好喔。"],
+["なくなる","なくなる","なくなります","不見、遺失、消失、用完","財布[さいふ]がなくなる（錢包不見了）／ 時間[じかん]がなくなる（沒時間了）／ お金[かね]がなくなる（錢花光了）","自動詞。表示物品不見蹤影，或時間、金錢、庫存等消耗殆盡，主語用「が」標示。對應他動詞為「なくす」。","かばんの中[なか]を探[さが]しましたが、財布[さいふ]が{{なくなって}}いました。","我找了包包裡面，發現錢包不見了。"],
+["なくす","なくす","なくします","弄丟、遺失、失去、消除","財布[さいふ]をなくす（弄丟錢包）／ 鍵[かぎ]をなくす（弄丟鑰匙）／ 自信[じしん]をなくす（失去自信）","他動詞。多指人不小心把物品弄丟，或失去某種感覺、信心，受影響的對象用「を」標示。對應自動詞為「なくなる」。","昨日[きのう]の帰[かえ]り道[みち]で、財布[さいふ]を{{なくして}}しまいました。","昨天回家的路上，我不小心把錢包弄丟了。"],
+["残[のこ]る","のこる","残[のこ]ります","剩下、殘留、留下","ご飯[はん]が残[のこ]る（飯菜剩下來）／ 記憶[きおく]に残[のこ]る（留在記憶中）／ 仕事[しごと]が残[のこ]る（工作還沒做完）","自動詞。表示物品、工作或印象在消耗或結束後依然留存下來，主語用「が」標示。對應他動詞為「残す」。","パーティーが終[お]わったあと、テーブルの上[うえ]にご飯[はん]がたくさん{{残[のこ]りました}}。","派對結束後，桌上剩下了很多飯菜。"],
+["残[のこ]す","のこす","残[のこ]します","留下、剩餘、沒吃完","ご飯[はん]を残[のこ]す（把飯菜剩下來／沒吃完）／ メモを残[のこ]す（留紙條）／ 記録[きろく]を残[のこ]す（留下紀錄）","他動詞。指人吃不完食物而剩下，或刻意將訊息、紀錄、財產留給他人，對象用「を」標示。對應自動詞為「残る」。","日本[にほん]では、出[だ]されたご飯[はん]をできるだけ{{残[のこ]さない}}ほうがいいです。","在日本，端出來的飯菜盡量不要剩下來比較好。"],
+["回[まわ]る","まわる","回[まわ]ります","轉動、旋轉、繞行、巡迴","車輪[しゃりん]が回[まわ]る（車輪轉動）／ 地球[ちきゅう]が回[まわ]る（地球自轉）／ 営業[えいぎょう]で回[まわ]る（跑業務拜訪各處）","自動詞。表示物體本身旋轉，或人沿著多個地點巡迴移動。對應他動詞為「回す」。","自転車[じてんしゃ]をこぐと、前[まえ]と後[うし]ろの車輪[しゃりん]が{{回[まわ]ります}}。","踩踏腳踏車時，前後的車輪就會轉動。"],
+["回[まわ]す","まわす","回[まわ]します","轉動、使旋轉、傳閱、轉交","車輪[しゃりん]を回[まわ]す（轉動車輪）／ ハンドルを回[まわ]す（轉動方向盤）／ 資料[しりょう]を回[まわ]す（傳閱資料）","他動詞。由人施力讓物體旋轉，也常用於把文件、話題或電話轉交給下一個人，對象用「を」標示。對應自動詞為「回る」。","手[て]で車輪[しゃりん]を軽[かる]く{{回[まわ]して}}、ブレーキの調子[ちょうし]を確認[かくにん]しました。","我用手輕輕轉動車輪，確認了一下煞車的狀況。"],
+["沸[わ]く","わく","沸[わ]きます","水燒開、沸騰","お湯[ゆ]が沸[わ]く（熱水開了）／ お風呂[ふろ]が沸[わ]く（洗澡水燒好了）／ やかんのお湯[ゆ]が沸[わ]く（水壺裡的水滾了）","自動詞。專門用於水、熱水或洗澡水加熱後達到沸騰狀態，主語用「が」標示。對應他動詞為「沸かす」。","キッチンでお湯[ゆ]が{{沸[わ]きました}}よ。火[ひ]を止[と]めてください。","廚房的熱水燒開了喔，請把火關掉。"],
+["沸[わ]かす","わかす","沸[わ]かします","燒開水、煮沸、放熱水","お湯[ゆ]を沸[わ]かす（燒開水）／ お風呂[ふろ]を沸[わ]かす（燒洗澡水）／ ヤカンでお湯[ゆ]を沸[わ]かす（用水壺燒開水）","他動詞。指人用瓦斯爐或電熱水壺將冷水加熱至沸騰，受影響的對象用「を」標示。對應自動詞為「沸く」。","コーヒーを飲[の]みたいので、お湯[ゆ]を{{沸[わ]かします}}。","因為想喝咖啡，所以要來燒開水。"],
+["動[うご]く","うごく","動[うご]きます","移動、運作、正常運轉","機械[きかい]が動[うご]く（機器運作）／ 電車[でんしゃ]が動[うご]く（電車行駛）／ 雲[くも]が動[うご]く（雲在移動）","自動詞。可指物體位置改變，也可指機器、交通工具正常啟動運轉，主語用「が」標示。對應他動詞為「動かす」。","電池[でんち]を入[い]れたら、止[と]まっていた機械[きかい]がまた{{動[うご]きました}}。","裝入電池後，原本停住的機器又動起來了。"],
+["動[うご]かす","うごかす","動[うご]かします","移動、啟動、操作、使運作","機械[きかい]を動[うご]かす（啟動／操作機器）／ 机[つくえ]を動[うご]かす（移動桌子）／ 体[からだ]を動[うご]かす（活動身體）","他動詞。由人施力搬動物體、操作機器或活動身體部位，受影響的對象用「を」標示。對應自動詞為「動く」。","工場[こうじょう]の作業員[さぎょういん]が朝[あさ]早[はや]くから機械[きかい]を{{動[うご]かしています}}。","工廠的作業員一大早就在操作機器運作。"],
+["起[お]きる","おきる","起[お]きます","起床、醒來、發生","子[こ]どもが起[お]きる（小孩起床／醒來）／ 朝[あさ]早[はや]く起[お]きる（早起）／ 事故[じこ]が起[お]きる（發生事故）","自動詞（上一段動詞）。除了指人從睡眠中醒來、起身外，也常用於表示事件、事故或問題的發生。對應他動詞為「起こす」。","今日[きょう]は日曜日[にちようび]なのに、子[こ]どもが六時[ろくじ]に{{起[お]きました}}。","今天明明是星期天，小孩六點就起床了。"],
+["起[お]こす","おこす","起[お]こします","叫醒、扶起、引發、引起","子[こ]どもを起[お]こす（叫小孩起床）／ 倒[たお]れた人[ひと]を起[お]こす（扶起跌倒的人）／ 事故[じこ]を起[お]こす（引發事故）","他動詞（五段動詞）。指人把睡著的人叫醒、把倒下的東西扶起，或引發某種事件，對象用「を」標示。對應自動詞為「起きる」。","学校[がっこう]に遅刻[ちこく]しないように、毎朝[まいあさ]七時[しちじ]に子[こ]どもを{{起[お]こします}}。","為了不讓小孩上學遲到，每天早上七點都會叫他起床。"],
+["落[お]ちる","おちる","落[お]ちます","掉落、落下、落榜、下降","財布[さいふ]が落[お]ちる（錢包掉下來）／ 葉[は]が落[お]ちる（葉子掉落）／ 試験[しけん]に落[お]ちる（考試落榜）","自動詞（上一段動詞）。指物體受重力自然掉落，或成績、水準下降、考試沒通過，主語用「が」標示。對應他動詞為「落とす」。","道[みち]に財布[さいふ]が{{落[お]ちて}}いたので、交番[こうばん]に届[とど]けました。","因為路上有錢包掉在地上，所以送去了派出所。"],
+["落[お]とす","おとす","落[お]とします","弄掉、遺落、使落下、洗掉","財布[さいふ]を落[お]とす（弄掉錢包）／ ペンを落[お]とす（把筆掉在地上）／ 汚[よご]れを落[お]とす（洗掉污漬）","他動詞（五段動詞）。指人不小心把隨身物品掉在某處，或刻意把污漬、妝容洗掉，對象用「を」標示。對應自動詞為「落ちる」。","ポケットに穴[あな]が開[あ]いていて、財布[さいふ]を{{落[お]として}}しまいました。","口袋破了一個洞，結果把錢包弄掉了。"]
+];
+if(!(S.packs||[]).includes('pk2')){
+  S.packs=(S.packs||[]).concat('pk2');
+  S.cards=S.cards.filter(c=>c.deck!=='pk1');
+  S.decks=S.decks.filter(d=>d.id!=='pk1');
+  S.decks.push({id:'pk2',name:'自他動詞對（20 張）'});
+  PK.forEach((p,i)=>S.cards.push({id:'pk2-'+i,deck:'pk2',word:p[0],read:p[1],masu:p[2],mean:p[3],coll:p[4],note:p[5],ex:p[6],extr:p[7],ease:2.5,ivl:0,reps:0,due:0}));
+  S.sel='pk2';save();
+}
 drawDecks();tab('R');
 </script>
 </body>
