@@ -27,6 +27,15 @@ button.on,button.pri{background:var(--tx);color:var(--bg);border-color:var(--tx)
 mark{background:var(--hl);color:var(--ac);font-weight:700;border-radius:4px;padding:0 3px}
 .word{font-size:40px;font-weight:700;color:var(--ac);line-height:1.3}
 .read{color:var(--mut);font-size:20px;margin-left:12px;font-weight:400}
+.pa{display:inline-flex;align-items:stretch;margin-left:12px;font-size:20px;color:var(--mut);font-weight:400;vertical-align:baseline}
+.pa i{position:relative;font-style:normal;display:block;line-height:1.5;padding:2px 2px 0}
+.pa i.h::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:var(--ac)}
+.pa i.r{box-shadow:inset 2px 0 0 var(--ac)}
+.pa i.d{box-shadow:inset -2px 0 0 var(--ac)}
+.pa i.r.d{box-shadow:inset 2px 0 0 var(--ac),inset -2px 0 0 var(--ac)}
+.pa i.p{width:.6em;padding:2px 0 0}
+.pa small{font-size:12px;margin-left:6px;color:var(--ac);font-weight:700;align-self:center}
+.pos{display:inline-block;font-size:13px;font-weight:700;color:var(--ac);border:1px solid var(--ac);border-radius:999px;padding:0 10px;line-height:1.7}
 .row{margin-top:10px}
 .lab{color:var(--mut);font-weight:700;font-size:14px;margin-right:10px}
 .masu{font-weight:700;font-size:20px}
@@ -34,6 +43,7 @@ mark{background:var(--hl);color:var(--ac);font-weight:700;border-radius:4px;padd
 ruby rt{font-size:.5em;color:var(--mut);font-weight:400}
 .spk{padding:2px 9px;font-size:14px;margin-left:8px;vertical-align:middle}
 .hide{display:none}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--tx);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;z-index:20;max-width:90%}
 .rate{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .rate button small{display:block;color:var(--mut);font-size:11px}
 .empty{text-align:center;color:var(--mut);padding:40px 10px}
@@ -90,6 +100,9 @@ textarea{min-height:60px;resize:vertical}
       <label>字卡集</label><select id="f_deck"></select>
       <label>單字（可用 漢字[かな] 標註讀音，如 上[あ]げる）</label><input id="f_word">
       <label>讀音（平假名，朗讀單字時使用）</label><input id="f_read">
+      <label>重音（填數字：0＝平板，1＝頭高，2 以上＝在第幾拍之後下降；選填）</label><input id="f_acc" inputmode="numeric" placeholder="例如 0、1、2…"><div class="hint" id="f_acc_h"></div>
+      <label>詞性（選填，可直接輸入或從清單選）</label><input id="f_pos" list="posList" placeholder="例如 他動詞・一類動詞（五段）">
+      <datalist id="posList"><option value="自動詞・一類動詞（五段）"><option value="他動詞・一類動詞（五段）"><option value="自動詞・二類動詞（一段）"><option value="他動詞・二類動詞（一段）"><option value="三類動詞（する）"><option value="三類動詞（来る）"><option value="名詞"><option value="い形容詞"><option value="な形容詞"><option value="副詞"><option value="連体詞"><option value="接続詞"><option value="助詞"><option value="感動詞"><option value="擬聲擬態語"><option value="慣用語"></datalist>
       <label>ます形／變化（選填）</label><input id="f_masu">
       <label>意義</label><input id="f_mean">
       <label>搭配（選填）</label><textarea id="f_coll"></textarea>
@@ -117,6 +130,7 @@ textarea{min-height:60px;resize:vertical}
     </div>
   </section>
 </main>
+<div id="toast" class="hide"></div>
 <script>
 const KEY='jp-cards-v2',OLD='jp-cards-v1',DAY=864e5;
 const $=id=>document.getElementById(id);
@@ -160,6 +174,22 @@ function drawDecks(){
 }
 $('deckSel').onchange=()=>{S.sel=$('deckSel').value;save();const t=!$('vL').classList.contains('hide')?'L':'R';tab(t)};
 const spk=(c,k)=>c['a'+k+'2']?`<button class="spk" data-say="${k}">🔊 女</button><button class="spk" data-say="${k}2">🔊 男</button>`:`<button class="spk" data-say="${k}">🔊</button>`;
+const MORA=/[^ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ][ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]?/g;
+function accHTML(c){
+  const rd=String(c.read||''),a=String(c.acc===undefined||c.acc===null?'':c.acc).trim();
+  const m=rd.match(MORA)||[],n=m.length;
+  if(a===''||!/^\d+$/.test(a)||+a>n||!n)return `<span class="read">${esc(rd)}</span>`;
+  const k=+a;
+  const hi=i=>k===0?i>0:k===1?i===0:(i>0&&i<k); // i: 0 起算的拍
+  const cells=m.map((x,i)=>{
+    let cl=[];
+    if(hi(i))cl.push('h');
+    if(i>0&&hi(i)&&!hi(i-1))cl.push('r'); // 上升線
+    if(k>0&&i===k-1)cl.push('d');          // 下降線
+    return `<i class="${cl.join(' ')}">${esc(x)}</i>`}).join('');
+  const part=`<i class="p${k===0?' h':''}">\u200b</i>`; // 助詞位置：平板接高、其餘為低
+  return `<span class="pa" title="重音 [${k}]">${cells}${part}<small>[${k}]</small></span>`;
+}
 const pic=c=>c.img?`<img class="pic" src="${c.img}" alt="">`:'';
 const trl=(c,front)=>c.extr&&!(front&&c.hideTr)?`<div class="tr">（${esc(c.extr)}）</div>`:'';
 function front(c){
@@ -168,7 +198,8 @@ function front(c){
 }
 function back(c){
   return `${hasCloze(c)?`${pic(c)}<div class="sent">${rb(c.ex,'show')}${spk(c,'e')}</div>${trl(c)}<hr class="sep">`:pic(c)}
-   <div><span class="word">${rb(c.word)}</span><span class="read">${esc(c.read)}</span>${spk(c,'w')}</div>
+   <div><span class="word">${rb(c.word)}</span>${accHTML(c)}${spk(c,'w')}</div>
+   ${c.pos?`<div class="row"><span class="pos">${esc(c.pos)}</span></div>`:''}
    ${c.masu?`<div class="row"><span class="lab">ます形</span><span class="masu">${rb(c.masu)}</span></div>`:''}
    <div class="row"><span class="lab">意義</span>${esc(c.mean)}</div>
    ${c.coll?`<div class="row"><span class="lab">搭配</span>${rb(c.coll)}</div>`:''}
@@ -222,19 +253,21 @@ $('vL').addEventListener('click',ev=>{
   if(t.dataset.ds){const n=$('rn').value.trim();if(n){S.decks.find(d=>d.id===t.dataset.ds).name=n;save()}renaming=null;drawDecks();renderList();return}
   if(t.dataset.dd)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.deck!==t.dataset.dd);S.decks=S.decks.filter(d=>d.id!==t.dataset.dd);save();drawDecks();renderList()});
   if(t.dataset.e){editing=t.dataset.e;const c=find(editing);
-    ['deck','word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=c[k]||'');setImg(c.img||'');$('f_hide').checked=!!c.hideTr;setAu('w',c.aw||'');setAu('e',c.ae||'');setAu('w2',c.aw2||'');setAu('e2',c.ae2||'');
+    ['deck','word','read','acc','pos','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=(c[k]===undefined||c[k]===null)?'':c[k]);setImg(c.img||'');$('f_hide').checked=!!c.hideTr;setAu('w',c.aw||'');setAu('e',c.ae||'');setAu('w2',c.aw2||'');setAu('e2',c.ae2||'');
     $('ftitle').textContent='編輯字卡';$('cancel').classList.remove('hide');tab('A',true)}
 });
 $('decks').addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='rn'){const b=document.querySelector('[data-ds]');if(b)b.click()}});
 $('addDeck').onclick=()=>{const n=$('newDeck').value.trim();if(!n)return;const d={id:'d'+Date.now(),name:n};S.decks.push(d);S.sel=d.id;$('newDeck').value='';save();drawDecks();renderList()};
 let editing=null;
-function clearForm(){['word','read','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;setAu('w','');setAu('e','');setAu('w2','');setAu('e2','');editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
+function clearForm(){['word','read','acc','pos','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;setAu('w','');setAu('e','');setAu('w2','');setAu('e2','');editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
 $('cancel').onclick=()=>{clearForm();tab('L')};
 $('save').onclick=()=>{
   const g=k=>$('f_'+k).value.trim();
   if(!g('word')||!g('mean')){alert('請至少填寫單字與意義');return}
   if(!S.decks.length){alert('請先到「字卡集／字卡庫」建立一個字卡集');return}
-  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2};
+  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),acc:g('acc'),pos:g('pos'),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2};
+  if(d.acc!==''&&!/^\d+$/.test(d.acc)){alert('重音請填數字（0、1、2…）');return}
+  if(d.acc!==''&&+d.acc>(d.read.match(MORA)||[]).length){alert('重音數字不能大於讀音的拍數');return}
   if(editing)Object.assign(find(editing),d);
   else S.cards.push({...d,id:'c'+Date.now(),ease:2.5,ivl:0,reps:0,due:0});
   save();clearForm();tab('L')};
@@ -264,21 +297,64 @@ $('f_file').onchange=()=>{
     im.src=fr.result};
   fr.readAsDataURL(f)};
 let curAu={w:'',e:'',w2:'',e2:''};
-function setAu(k,v){curAu[k]=v;$('f_a'+k+'_s').textContent=v?' 已附音檔（約 '+Math.round(v.length*0.75/1024)+' KB）':'';$('f_a'+k+'_x').classList.toggle('hide',!v);$('f_a'+k).value='';updatePreview()}
+function setAu(k,v){curAu[k]=v;$('f_a'+k+'_s').textContent=v?(/^data:/.test(v)?' 已附音檔（約 '+Math.round(v.length*0.75/1024)+' KB）':' 已連結公開音檔'):'';$('f_a'+k+'_x').classList.toggle('hide',!v);$('f_a'+k).value='';updatePreview()}
 ['w','e','w2','e2'].forEach(k=>{
   $('f_a'+k+'_x').onclick=()=>setAu(k,'');
   $('f_a'+k).onchange=()=>{const f=$('f_a'+k).files[0];if(!f)return;
     if(f.size>500*1024){alert('音檔請小於 500 KB，請先剪短或壓縮');$('f_a'+k).value='';return}
-    const fr=new FileReader();fr.onload=()=>setAu(k,fr.result);fr.readAsDataURL(f)}});
+    readAu(f).then(v=>setAu(k,v))}});
+const MIMES={mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',aac:'audio/aac',ogg:'audio/ogg',oga:'audio/ogg',flac:'audio/flac',webm:'audio/webm'};
+const audMime=(name,type)=>type&&type.startsWith('audio/')?type:(MIMES[String(name).split('.').pop().toLowerCase()]||'audio/mpeg');
+// 讀成 data URL 時一律帶正確的 audio MIME（有些系統讀 mp3 會得到空的類型，之後瀏覽器就拒絕播放）
+const readAu=f=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(new Blob([f],{type:audMime(f.name,f.type)}))});
+// 修正「已存進去」的舊音檔：MIME 不是 audio/* 的 data URL，依內容開頭判斷格式後改寫
+function fixAu(u){
+  const m=/^data:([^;,]*)(;base64)?,/.exec(u||'');if(!m||/^audio\//.test(m[1]))return u;
+  const b=u.slice(m[0].length,m[0].length+8),ty=b.startsWith('UklG')?'audio/wav':b.startsWith('T2dn')?'audio/ogg':'audio/mpeg';
+  return 'data:'+ty+(m[2]||'')+','+u.slice(m[0].length)}
+// data URL → 位元組；依內容辨識格式，再用 Blob URL 播放（比直接播 data URL 穩，也避開部分瀏覽器／安全策略對 data: 的限制）
+function dataBytes(u){
+  const m=/^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(u||'');if(!m)return null;
+  const s=m[2]?atob(m[3]):decodeURIComponent(m[3]),a=new Uint8Array(s.length);
+  for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a}
+function sniff(a){
+  const s=String.fromCharCode(...a.slice(0,4));
+  if(s==='RIFF')return'audio/wav';if(s==='OggS')return'audio/ogg';if(s==='fLaC')return'audio/flac';
+  if(String.fromCharCode(...a.slice(4,8))==='ftyp')return'audio/mp4';return'audio/mpeg'}
+const hex=a=>Array.from(a.slice(0,4)).map(x=>x.toString(16).padStart(2,'0')).join(' ');
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.remove('hide');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.add('hide'),12000)}
 let aud=null;
 function autoPlay(c){let m='f';try{m=localStorage.getItem('jp-auto')||'f'}catch(e){}
   if(m==='off')return;const k=hasCloze(c)?'e':'w';
   let s=k;if(c['a'+k+'2']&&(m==='m'||(m==='r'&&Math.random()<.5)))s=k+'2';
   playCard(c,s)}
-function playCard(c,k){
+// 音檔可以是 data URL（存在本機瀏覽器）或一般網址（公開網站上的 audio/xxx.mp3）。
+// 主要用 Web Audio 解碼播放；失敗再退回 <audio>，最後才用內建語音。
+let actx=null,curSrc=null,tok=0;
+function stopAu(){tok++;if(aud){aud.pause();if(aud._u)URL.revokeObjectURL(aud._u);aud=null}if(curSrc){try{curSrc.stop()}catch(e){}curSrc=null}}
+function ensureCtx(){actx=actx||new(window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume();return actx}
+async function getBytes(u){
+  if(/^data:/.test(u))return dataBytes(u);
+  const r=await fetch(u);if(!r.ok)throw{name:'HTTP '+r.status};
+  return new Uint8Array(await r.arrayBuffer())}
+async function playBytes(a,my){
+  const ab=a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);
+  const buf=await new Promise((res,rej)=>{const p=ensureCtx().decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});
+  if(my!==tok)return;
+  const s=actx.createBufferSource();s.buffer=buf;s.connect(actx.destination);s.start();curSrc=s}
+async function playCard(c,k){
   const b=k[0],fb=()=>say(b==='w'?(c.read||c.word):c.ex),u=c['a'+k];
   if(!u){fb();return}
-  try{if(aud)aud.pause();aud=new Audio(u);aud.play().catch(fb)}catch(e){fb()}
+  stopAu();const my=tok;
+  try{ensureCtx()}catch(e){}   // 要在點擊當下建立／喚醒，iOS 才允許出聲
+  let a=null,info='';
+  const bad=e=>{toast('音檔播放失敗（'+((e&&e.name)||'未知錯誤')+(aud&&aud.error&&aud.error.message?'：'+aud.error.message:'')+(info?'；'+info:'')+'），已改用內建語音');fb()};
+  try{a=await getBytes(u)}catch(e){bad(e);return}
+  if(my!==tok)return;
+  if(!a){bad({name:'資料損毀'});return}
+  info=Math.round(a.length/1024)+' KB，檔頭 '+hex(a);
+  const viaTag=()=>{try{const d=/^data:/.test(u),src=d?URL.createObjectURL(new Blob([a],{type:sniff(a)})):u;aud=new Audio(src);aud._u=d?src:null;aud.play().catch(bad)}catch(e){bad(e)}};
+  try{await playBytes(a,my)}catch(e){if(my===tok)viaTag()}
 }
 function fillVoices(){
   if(!('speechSynthesis' in window))return;
@@ -293,15 +369,16 @@ $('batchAu').onchange=async()=>{
     const m=f.name.match(/^(.+)_([we])(?:_([12]))?\.[^.]+$/),c=m&&find(m[1]);
     if(!c){miss.push(f.name);continue}
     if(f.size>500*1024){big.push(f.name);continue}
-    c['a'+m[2]+(m[3]==='2'?'2':'')]=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f)});
+    c['a'+m[2]+(m[3]==='2'?'2':'')]=await readAu(f);
     ok++}
   save();$('batchAu').value='';
   $('batchMsg').textContent=`已匯入 ${ok} 個音檔`+(miss.length?`；找不到對應字卡：${miss.slice(0,5).join('、')}${miss.length>5?'…':''}`:'')+(big.length?`；超過 500 KB 略過：${big.length} 個`:'');
 };
 try{$('autoSel').value=localStorage.getItem('jp-auto')||'f'}catch(e){}
 $('autoSel').onchange=()=>{try{localStorage.setItem('jp-auto',$('autoSel').value)}catch(e){}};
-function previewCard(){const g=k=>$('f_'+k).value.trim();return{word:g('word')||'（單字）',read:g('read')||sp(g('word')),masu:g('masu'),mean:g('mean')||'（意義）',coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2}}
+function previewCard(){const g=k=>$('f_'+k).value.trim();return{word:g('word')||'（單字）',read:g('read')||sp(g('word')),acc:g('acc'),pos:g('pos'),masu:g('masu'),mean:g('mean')||'（意義）',coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2}}
 function updatePreview(){const c=previewCard();
+  const nm=(c.read.match(MORA)||[]).length;$('f_acc_h').textContent=nm?`讀音「${c.read}」共 ${nm} 拍，可填 0～${nm}`:'';
   $('pvF').innerHTML=front(c)+(c.ex&&!hasCloze(c)?'<div class="hint">例句裡沒有 {{ }}，所以正面直接顯示單字。</div>':'');
   $('pvB').innerHTML=back(c)}
 $('vA').addEventListener('input',updatePreview);$('vA').addEventListener('change',updatePreview);
@@ -338,7 +415,41 @@ if(!(S.packs||[]).includes('pk2')){
   PK.forEach((p,i)=>S.cards.push({id:'pk2-'+i,deck:'pk2',word:p[0],read:p[1],masu:p[2],mean:p[3],coll:p[4],note:p[5],ex:p[6],extr:p[7],ease:2.5,ivl:0,reps:0,due:0}));
   S.sel='pk2';save();
 }
-drawDecks();tab('R');
+// 內建字卡的重音與詞性：只補「從未設定過」的欄位，不會覆蓋你自己填過的（包含你刻意留空的）
+const V1='自動詞・一類動詞（五段）',V1T='他動詞・一類動詞（五段）',V2='自動詞・二類動詞（一段）';
+const PKX=[['2',V1],['0',V1T],['2',V1],['2',V1T],['2',V1],['2',V1T],['3',V1],['0',V1T],['0',V1],['0',V1T],
+ ['0',V1],['0',V1T],['0',V1],['0',V1T],['2',V1],['3',V1T],['2',V2],['0',V1T],['2',V2],['2',V1T]];
+const SEEDX={s0:['0','他動詞・二類動詞（一段）'],s1:['0',V1]};
+{let chg=false;
+ S.cards.forEach(c=>{const m=/^pk2-(\d+)$/.exec(c.id),x=m?PKX[+m[1]]:SEEDX[c.id];
+  if(!x)return;
+  if(c.acc===undefined){c.acc=x[0];chg=true}
+  if(c.pos===undefined){c.pos=x[1];chg=true}});
+ if(chg)save()}
+// ── 公開字卡：網站根目錄若有 cards.json（由 gen_audio.py 產生），開啟時自動合併進來 ──
+// 公開字卡只更新內容與音檔網址，不動你自己的複習進度；你自己新增的字卡不受影響。
+const SRS=['ease','ivl','reps','due'],isSeed=id=>/^(pk2-\d+|s\d+)$/.test(id);
+function mergePublic(P){
+  let chg=false;
+  (P.decks||[]).forEach(d=>{if(!S.decks.find(x=>x.id===d.id)){S.decks.push({id:d.id,name:d.name});chg=true}});
+  (P.cards||[]).forEach(pc=>{
+    const c=find(pc.id);
+    if(!c){const n={ease:2.5,ivl:0,reps:0,due:0,pub:1};Object.keys(pc).forEach(k=>{if(!SRS.includes(k))n[k]=pc[k]});S.cards.push(n);chg=true;return}
+    if(c.pub||isSeed(c.id)){
+      Object.keys(pc).forEach(k=>{if(!SRS.includes(k)&&JSON.stringify(c[k])!==JSON.stringify(pc[k])){c[k]=pc[k];chg=true}});
+      if(!c.pub){c.pub=1;chg=true}}
+  });
+  return chg}
+async function syncPublic(){
+  try{
+    const r=await fetch('cards.json',{cache:'no-cache'});if(!r.ok)return;
+    if(!mergePublic(await r.json()))return;
+    save();drawDecks();
+    if(!$('vR').classList.contains('hide')){if(!shown)buildQueue();renderReview()}
+    else if(!$('vL').classList.contains('hide'))renderList();
+  }catch(e){}
+}
+drawDecks();tab('R');syncPublic();
 </script>
 </body>
 </html>
