@@ -54,6 +54,12 @@ textarea{min-height:60px;resize:vertical}
 .li b{font-size:18px}.li span{color:var(--mut);font-size:13px;margin-left:auto;white-space:nowrap}
 .li button{padding:4px 9px;font-size:13px}
 .hint{font-size:13px;color:var(--mut)}
+input[type=checkbox]{width:auto;padding:0;accent-color:var(--ac);flex:none}
+.chk{display:flex;flex-wrap:wrap;gap:2px 16px}
+.chk label{display:inline-flex;align-items:center;gap:6px;margin:3px 0;font-size:15px;color:var(--tx)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.bar select,.bar input{width:auto;flex:1;min-width:120px}
+.li small.dk{color:var(--ac);font-size:12px}
 .inl{display:flex;gap:8px}
 .pic{display:block;max-width:100%;max-height:280px;border-radius:10px;margin:0 auto 12px}
 #f_pw{margin-top:8px;text-align:center}
@@ -84,11 +90,17 @@ textarea{min-height:60px;resize:vertical}
       <div class="hint" id="batchMsg"></div>
     </div>
     <div class="card">
-      <b>字卡集</b>
+      <b>字卡集</b> <span class="hint">一張字卡可以同時放在多個字卡集；刪除字卡集只會移除分類，字卡本身不會被刪除。</span>
       <div id="decks"></div>
       <div class="inl" style="margin-top:12px"><input id="newDeck" placeholder="新字卡集名稱，例如：N4 動詞"><button id="addDeck" class="pri" style="white-space:nowrap">建立</button></div>
     </div>
-    <div class="card" id="list"></div>
+    <div class="card">
+      <b id="listTitle">字卡</b>
+      <input id="q" placeholder="搜尋單字、讀音、意義…" style="margin-top:8px">
+      <div class="bar"><button id="selAll">全選目前結果</button><button id="selNone">取消選取</button><span class="hint" id="selCnt"></span></div>
+      <div class="bar"><select id="bulkDeck"></select><input id="bulkNew" placeholder="或輸入新字卡集名稱"><button id="bulkAdd" class="pri">加入選取字卡</button><button id="bulkRem">從目前字卡集移出</button></div>
+      <div id="list"></div>
+    </div>
     <button id="exp">匯出 JSON</button> <button id="imp">匯入 JSON</button>
     <textarea id="io" class="hide" placeholder="貼上 JSON 後按「確認匯入」"></textarea>
     <button id="impGo" class="hide pri">確認匯入（會覆蓋目前資料）</button>
@@ -97,7 +109,9 @@ textarea{min-height:60px;resize:vertical}
   <section id="vA" class="hide">
     <div class="card">
       <b id="ftitle">新增字卡</b>
-      <label>字卡集</label><select id="f_deck"></select>
+      <label>字卡集（可複選；都不勾選＝未分類）</label>
+      <div class="chk" id="f_decks"></div>
+      <div class="inl" style="margin-top:6px"><input id="f_newDeck" placeholder="＋ 新字卡集名稱"><button id="f_addDeck" style="white-space:nowrap">建立並勾選</button></div>
       <label>單字（可用 漢字[かな] 標註讀音，如 上[あ]げる）</label><input id="f_word">
       <label>讀音（平假名，朗讀單字時使用）</label><input id="f_read">
       <label>重音（填數字：0＝平板，1＝頭高，2 以上＝在第幾拍之後下降；選填）</label><input id="f_acc" inputmode="numeric" placeholder="例如 0、1、2…"><div class="hint" id="f_acc_h"></div>
@@ -144,6 +158,12 @@ try{
   if(r)S=JSON.parse(r);
   else if(o){S={decks:[{id:'d0',name:'我的字卡'}],cards:JSON.parse(o).map(c=>({...c,deck:'d0'})),sel:'all'}}
 }catch(e){}
+// 每張字卡的 decks 是字卡集 id 的清單（舊資料的單一 deck 會自動轉換）
+function normalize(){
+  S.decks=S.decks||[];S.hidden=S.hidden||[];
+  (S.cards||[]).forEach(c=>{if(!Array.isArray(c.decks))c.decks=c.deck?[c.deck]:[];delete c.deck});
+}
+normalize();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('瀏覽器儲存空間已滿，最新的變更可能沒有存下來。請移除一些圖片或音檔，並先匯出 JSON 備份。')}};
 const esc=s=>String(s||'').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
 function rb(s,mode){ // mode: 'blank' | 'show' | undefined(strip braces)
@@ -160,19 +180,28 @@ function say(t){
   if(!('speechSynthesis' in window)){alert('此瀏覽器不支援語音朗讀');return}
   speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(sp(t));u.lang='ja-JP';if(voice)u.voice=voice;u.rate=.9;speechSynthesis.speak(u)
 }
-const inDeck=c=>S.sel==='all'||c.deck===S.sel;
+const cd=c=>c.decks||[];
+const inD=(c,id)=>id==='all'||(id==='none'?!cd(c).length:cd(c).includes(id));
+const inDeck=c=>inD(c,S.sel);
 const find=id=>S.cards.find(c=>c.id===id);
 const hasCloze=c=>/\{\{.+?\}\}/.test(c.ex||'');
 let queue=[],shown=false,cur=null;
 function buildQueue(){const n=Date.now();queue=S.cards.filter(c=>inDeck(c)&&c.due<=n).sort((a,b)=>a.due-b.due).map(c=>c.id)}
+let formDecks=new Set();
+function drawFormDecks(){
+  formDecks=new Set([...formDecks].filter(id=>S.decks.some(d=>d.id===id)));
+  $('f_decks').innerHTML=S.decks.map(d=>`<label><input type="checkbox" value="${d.id}" ${formDecks.has(d.id)?'checked':''}>${esc(d.name)}</label>`).join('')||'<span class="hint">還沒有字卡集，可以在下方直接建立</span>';
+}
 function drawDecks(){
   const opts=S.decks.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('');
-  $('deckSel').innerHTML='<option value="all">全部字卡集</option>'+opts;
-  if(S.sel!=='all'&&!S.decks.find(d=>d.id===S.sel))S.sel='all';
+  const none=S.cards.some(c=>!cd(c).length);
+  $('deckSel').innerHTML='<option value="all">全部字卡集</option>'+opts+(none?'<option value="none">未分類</option>':'');
+  if(S.sel!=='all'&&!(S.sel==='none'&&none)&&!S.decks.find(d=>d.id===S.sel))S.sel='all';
   $('deckSel').value=S.sel;
-  const keep=$('f_deck').value;$('f_deck').innerHTML=opts;if(keep)$('f_deck').value=keep;
+  const kb=$('bulkDeck').value;$('bulkDeck').innerHTML=opts;if(kb&&S.decks.some(d=>d.id===kb))$('bulkDeck').value=kb;
+  drawFormDecks();
 }
-$('deckSel').onchange=()=>{S.sel=$('deckSel').value;save();const t=!$('vL').classList.contains('hide')?'L':'R';tab(t)};
+$('deckSel').onchange=()=>{S.sel=$('deckSel').value;selIds.clear();save();const t=!$('vL').classList.contains('hide')?'L':'R';tab(t)};
 const spk=(c,k)=>c['a'+k+'2']?`<button class="spk" data-say="${k}">🔊 女</button><button class="spk" data-say="${k}2">🔊 男</button>`:`<button class="spk" data-say="${k}">🔊</button>`;
 const MORA=/[^ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ][ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ]?/g;
 function accHTML(c){
@@ -239,11 +268,17 @@ $('rv').addEventListener('click',ev=>{
     save();shown=false;renderReview()}
 });
 let renaming=null;
+const selIds=new Set();let qs='';
+const plainW=s=>String(s||'').replace(/\[[^\]]*\]/g,'');
+const dn=id=>(S.decks.find(d=>d.id===id)||{}).name;
+function matchQ(c){if(!qs)return true;const x=(plainW(c.word)+' '+(c.read||'')+' '+(c.mean||'')+' '+(c.pos||'')).toLowerCase();return qs.split(/\s+/).every(w=>x.includes(w))}
 function renderList(){
-  $('decks').innerHTML=S.decks.map(d=>d.id===renaming?`<div class="li"><input id="rn" value="${esc(d.name).replace(/"/g,'&quot;')}"><button data-ds="${d.id}" class="pri" style="white-space:nowrap">儲存</button><button data-dx="1" style="white-space:nowrap">取消</button></div>`:`<div class="li"><b>${esc(d.name)}</b><span>${S.cards.filter(c=>c.deck===d.id).length} 張</span><button data-dr="${d.id}">改名</button><button data-dd="${d.id}">刪除</button></div>`).join('')||'<div class="hint">還沒有字卡集</div>';
-  const cs=S.cards.filter(inDeck);
-  $('list').innerHTML=`<b>字卡（${S.sel==='all'?'全部':esc((S.decks.find(d=>d.id===S.sel)||{}).name)}）</b>`+(cs.length?cs.map(c=>`<div class="li"><b>${rb(c.word)}</b><small>${esc(c.mean).slice(0,14)}</small><span>${c.due<=Date.now()?'待複習':Math.ceil((c.due-Date.now())/DAY)+' 天後'}</span><button data-e="${c.id}">編輯</button><button data-d="${c.id}">刪除</button></div>`).join(''):'<div class="empty">這裡還沒有字卡</div>');
-  $('stat').textContent=`共 ${cs.length} 張`}
+  $('decks').innerHTML=S.decks.map(d=>d.id===renaming?`<div class="li"><input id="rn" value="${esc(d.name).replace(/"/g,'&quot;')}"><button data-ds="${d.id}" class="pri" style="white-space:nowrap">儲存</button><button data-dx="1" style="white-space:nowrap">取消</button></div>`:`<div class="li"><b>${esc(d.name)}</b><span>${S.cards.filter(c=>inD(c,d.id)).length} 張</span><button data-dr="${d.id}">改名</button><button data-dd="${d.id}">刪除</button></div>`).join('')||'<div class="hint">還沒有字卡集</div>';
+  const all=S.cards.filter(inDeck),cs=all.filter(matchQ);
+  $('listTitle').textContent=`字卡（${S.sel==='all'?'全部':S.sel==='none'?'未分類':dn(S.sel)||''}）`+(qs?`・搜尋結果 ${cs.length} 張`:'');
+  $('list').innerHTML=cs.length?cs.map(c=>{const tg=cd(c).map(dn).filter(Boolean).join('、');return `<div class="li"><input type="checkbox" data-sel="${c.id}" ${selIds.has(c.id)?'checked':''}><b>${rb(c.word)}</b><small>${esc(c.mean).slice(0,14)}</small>${tg?`<small class="dk">${esc(tg)}</small>`:''}<span>${c.due<=Date.now()?'待複習':Math.ceil((c.due-Date.now())/DAY)+' 天後'}</span><button data-e="${c.id}">編輯</button><button data-d="${c.id}">刪除</button></div>`}).join(''):'<div class="empty">這裡沒有字卡</div>';
+  $('selCnt').textContent=selIds.size?`已選 ${selIds.size} 張`:'';
+  $('stat').textContent=`共 ${all.length} 張`}
 function arm(t,key,fn){if(t.dataset.arm){fn()}else{t.dataset.arm=1;t.textContent='再按確認'}}
 $('vL').addEventListener('click',ev=>{
   const t=ev.target.closest('button');if(!t)return;
@@ -251,21 +286,38 @@ $('vL').addEventListener('click',ev=>{
   if(t.dataset.dr){renaming=t.dataset.dr;renderList();const r=$('rn');if(r){r.focus();r.select()}return}
   if(t.dataset.dx){renaming=null;renderList();return}
   if(t.dataset.ds){const n=$('rn').value.trim();if(n){S.decks.find(d=>d.id===t.dataset.ds).name=n;save()}renaming=null;drawDecks();renderList();return}
-  if(t.dataset.dd)arm(t,0,()=>{S.cards=S.cards.filter(c=>c.deck!==t.dataset.dd);S.decks=S.decks.filter(d=>d.id!==t.dataset.dd);save();drawDecks();renderList()});
+  if(t.dataset.dd)arm(t,0,()=>{const id=t.dataset.dd;S.cards.forEach(c=>{c.decks=cd(c).filter(x=>x!==id)});S.decks=S.decks.filter(d=>d.id!==id);S.hidden=[...new Set([...(S.hidden||[]),id])];save();drawDecks();renderList()});
   if(t.dataset.e){editing=t.dataset.e;const c=find(editing);
-    ['deck','word','read','acc','pos','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=(c[k]===undefined||c[k]===null)?'':c[k]);setImg(c.img||'');$('f_hide').checked=!!c.hideTr;setAu('w',c.aw||'');setAu('e',c.ae||'');setAu('w2',c.aw2||'');setAu('e2',c.ae2||'');
+    ['word','read','acc','pos','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value=(c[k]===undefined||c[k]===null)?'':c[k]);formDecks=new Set(cd(c));drawFormDecks();setImg(c.img||'');$('f_hide').checked=!!c.hideTr;setAu('w',c.aw||'');setAu('e',c.ae||'');setAu('w2',c.aw2||'');setAu('e2',c.ae2||'');
     $('ftitle').textContent='編輯字卡';$('cancel').classList.remove('hide');tab('A',true)}
 });
 $('decks').addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='rn'){const b=document.querySelector('[data-ds]');if(b)b.click()}});
 $('addDeck').onclick=()=>{const n=$('newDeck').value.trim();if(!n)return;const d={id:'d'+Date.now(),name:n};S.decks.push(d);S.sel=d.id;$('newDeck').value='';save();drawDecks();renderList()};
+$('f_decks').addEventListener('change',ev=>{const t=ev.target;if(t.value)t.checked?formDecks.add(t.value):formDecks.delete(t.value)});
+$('f_addDeck').onclick=()=>{const n=$('f_newDeck').value.trim();if(!n)return;let d=S.decks.find(x=>x.name===n);if(!d){d={id:'d'+Date.now(),name:n};S.decks.push(d);save()}formDecks.add(d.id);$('f_newDeck').value='';drawDecks()};
+$('q').oninput=()=>{qs=$('q').value.trim().toLowerCase();renderList()};
+$('list').addEventListener('change',ev=>{const t=ev.target;if(t.dataset&&t.dataset.sel){t.checked?selIds.add(t.dataset.sel):selIds.delete(t.dataset.sel);$('selCnt').textContent=selIds.size?`已選 ${selIds.size} 張`:''}});
+$('selAll').onclick=()=>{S.cards.filter(inDeck).filter(matchQ).forEach(c=>selIds.add(c.id));renderList()};
+$('selNone').onclick=()=>{selIds.clear();renderList()};
+$('bulkAdd').onclick=()=>{
+  if(!selIds.size){alert('請先勾選要加入的字卡');return}
+  let id=$('bulkDeck').value;const nn=$('bulkNew').value.trim();
+  if(nn){let d=S.decks.find(x=>x.name===nn);if(!d){d={id:'d'+Date.now(),name:nn};S.decks.push(d)}id=d.id;$('bulkNew').value=''}
+  if(!id){alert('請選擇字卡集，或輸入新字卡集名稱');return}
+  let n=0;S.cards.forEach(c=>{if(selIds.has(c.id)&&!cd(c).includes(id)){c.decks=[...cd(c),id];n++}});
+  const k=selIds.size;selIds.clear();save();drawDecks();renderList();toast(`已把 ${n} 張字卡加入「${dn(id)}」`+(k-n?`（${k-n} 張本來就在裡面）`:''))};
+$('bulkRem').onclick=()=>{
+  if(S.sel==='all'||S.sel==='none'){alert('請先用上方的下拉選單切換到某個字卡集，再執行「移出」');return}
+  if(!selIds.size){alert('請先勾選字卡');return}
+  let n=0;S.cards.forEach(c=>{if(selIds.has(c.id)&&cd(c).includes(S.sel)){c.decks=cd(c).filter(x=>x!==S.sel);n++}});
+  selIds.clear();save();drawDecks();renderList();toast(`已把 ${n} 張字卡移出「${dn(S.sel)}」`)};
 let editing=null;
-function clearForm(){['word','read','acc','pos','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;setAu('w','');setAu('e','');setAu('w2','');setAu('e2','');editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');if(S.sel!=='all')$('f_deck').value=S.sel}
+function clearForm(){['word','read','acc','pos','masu','mean','coll','note','ex','extr'].forEach(k=>$('f_'+k).value='');setImg('');$('f_hide').checked=false;setAu('w','');setAu('e','');setAu('w2','');setAu('e2','');editing=null;$('ftitle').textContent='新增字卡';$('cancel').classList.add('hide');formDecks=new Set(S.sel!=='all'&&S.sel!=='none'?[S.sel]:[]);drawFormDecks();$('f_newDeck').value=''}
 $('cancel').onclick=()=>{clearForm();tab('L')};
 $('save').onclick=()=>{
   const g=k=>$('f_'+k).value.trim();
   if(!g('word')||!g('mean')){alert('請至少填寫單字與意義');return}
-  if(!S.decks.length){alert('請先到「字卡集／字卡庫」建立一個字卡集');return}
-  const d={deck:g('deck'),word:g('word'),read:g('read')||sp(g('word')),acc:g('acc'),pos:g('pos'),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2};
+  const d={decks:[...formDecks].filter(id=>S.decks.some(x=>x.id===id)),word:g('word'),read:g('read')||sp(g('word')),acc:g('acc'),pos:g('pos'),masu:g('masu'),mean:g('mean'),coll:g('coll'),note:g('note'),ex:g('ex'),extr:g('extr'),img:curImg,hideTr:$('f_hide').checked,aw:curAu.w,ae:curAu.e,aw2:curAu.w2,ae2:curAu.e2};
   if(d.acc!==''&&!/^\d+$/.test(d.acc)){alert('重音請填數字（0、1、2…）');return}
   if(d.acc!==''&&+d.acc>(d.read.match(MORA)||[]).length){alert('重音數字不能大於讀音的拍數');return}
   if(editing)Object.assign(find(editing),d);
@@ -273,7 +325,7 @@ $('save').onclick=()=>{
   save();clearForm();tab('L')};
 $('exp').onclick=()=>{$('io').classList.remove('hide');$('io').value=JSON.stringify(S,null,1);$('impGo').classList.add('hide')};
 $('imp').onclick=()=>{$('io').classList.remove('hide');$('io').value='';$('impGo').classList.remove('hide')};
-$('impGo').onclick=()=>{try{let a=JSON.parse($('io').value);if(Array.isArray(a))a={decks:[{id:'d0',name:'匯入'}],cards:a.map(c=>({...c,deck:'d0'})),sel:'all'};if(!a.cards||!a.decks)throw 0;S=a;S.packs=S.packs||['pk1','pk2'];save();drawDecks();renderList();$('io').classList.add('hide');$('impGo').classList.add('hide')}catch(e){alert('JSON 格式不正確')}};
+$('impGo').onclick=()=>{try{let a=JSON.parse($('io').value);if(Array.isArray(a))a={decks:[{id:'d0',name:'匯入'}],cards:a.map(c=>({...c,deck:'d0'})),sel:'all'};if(!a.cards||!a.decks)throw 0;S=a;S.packs=S.packs||['pk1','pk2'];normalize();save();drawDecks();renderList();$('io').classList.add('hide');$('impGo').classList.add('hide')}catch(e){alert('JSON 格式不正確')}};
 function tab(t,keepForm){
   ['R','L','A'].forEach(k=>{$('v'+k).classList.toggle('hide',k!==t);$('t'+k).classList.toggle('on',k===t)});
   $('deckbar').classList.toggle('hide',t==='A');
@@ -349,6 +401,13 @@ async function playCard(c,k){
   try{ensureCtx()}catch(e){}   // 要在點擊當下建立／喚醒，iOS 才允許出聲
   let a=null,info='';
   const bad=e=>{toast('音檔播放失敗（'+((e&&e.name)||'未知錯誤')+(aud&&aud.error&&aud.error.message?'：'+aud.error.message:'')+(info?'；'+info:'')+'），已改用內建語音');fb()};
+  if(!/^data:/.test(u)){   // 公開網站上的音檔網址：優先用 <audio>（iPhone 靜音撥片不會把它消音；Web Audio 會），失敗再改用解碼播放
+    const tag=new Audio(u);aud=tag;
+    tag.play().catch(async e0=>{
+      if(my!==tok)return;
+      try{const a2=await getBytes(u);if(my!==tok)return;info=Math.round(a2.length/1024)+' KB，檔頭 '+hex(a2);await playBytes(a2,my)}
+      catch(e){if(my===tok)bad(e&&e.name?e:e0)}});
+    return}
   try{a=await getBytes(u)}catch(e){bad(e);return}
   if(my!==tok)return;
   if(!a){bad({name:'資料損毀'});return}
@@ -409,10 +468,10 @@ const PK=[
 ];
 if(!(S.packs||[]).includes('pk2')){
   S.packs=(S.packs||[]).concat('pk2');
-  S.cards=S.cards.filter(c=>c.deck!=='pk1');
+  S.cards=S.cards.filter(c=>!cd(c).includes('pk1'));
   S.decks=S.decks.filter(d=>d.id!=='pk1');
   S.decks.push({id:'pk2',name:'自他動詞對（20 張）'});
-  PK.forEach((p,i)=>S.cards.push({id:'pk2-'+i,deck:'pk2',word:p[0],read:p[1],masu:p[2],mean:p[3],coll:p[4],note:p[5],ex:p[6],extr:p[7],ease:2.5,ivl:0,reps:0,due:0}));
+  PK.forEach((p,i)=>S.cards.push({id:'pk2-'+i,decks:['pk2'],word:p[0],read:p[1],masu:p[2],mean:p[3],coll:p[4],note:p[5],ex:p[6],extr:p[7],ease:2.5,ivl:0,reps:0,due:0}));
   S.sel='pk2';save();
 }
 // 內建字卡的重音與詞性：只補「從未設定過」的欄位，不會覆蓋你自己填過的（包含你刻意留空的）
@@ -430,13 +489,20 @@ const SEEDX={s0:['0','他動詞・二類動詞（一段）'],s1:['0',V1]};
 // 公開字卡只更新內容與音檔網址，不動你自己的複習進度；你自己新增的字卡不受影響。
 const SRS=['ease','ivl','reps','due'],isSeed=id=>/^(pk2-\d+|s\d+)$/.test(id);
 function mergePublic(P){
-  let chg=false;
-  (P.decks||[]).forEach(d=>{if(!S.decks.find(x=>x.id===d.id)){S.decks.push({id:d.id,name:d.name});chg=true}});
+  let chg=false;const gone=new Set(S.hidden||[]),SKIP=[...SRS,'deck','decks','pdecks'];
+  (P.decks||[]).forEach(d=>{if(!gone.has(d.id)&&!S.decks.find(x=>x.id===d.id)){S.decks.push({id:d.id,name:d.name});chg=true}});
   (P.cards||[]).forEach(pc=>{
+    const pd=(Array.isArray(pc.decks)?pc.decks:(pc.deck?[pc.deck]:[])).filter(x=>!gone.has(x));
     const c=find(pc.id);
-    if(!c){const n={ease:2.5,ivl:0,reps:0,due:0,pub:1};Object.keys(pc).forEach(k=>{if(!SRS.includes(k))n[k]=pc[k]});S.cards.push(n);chg=true;return}
+    if(!c){const n={ease:2.5,ivl:0,reps:0,due:0,pub:1};Object.keys(pc).forEach(k=>{if(!SKIP.includes(k))n[k]=pc[k]});n.decks=pd;n.pdecks=pd.slice();S.cards.push(n);chg=true;return}
     if(c.pub||isSeed(c.id)){
-      Object.keys(pc).forEach(k=>{if(!SRS.includes(k)&&JSON.stringify(c[k])!==JSON.stringify(pc[k])){c[k]=pc[k];chg=true}});
+      Object.keys(pc).forEach(k=>{if(!SKIP.includes(k)&&JSON.stringify(c[k])!==JSON.stringify(pc[k])){c[k]=pc[k];chg=true}});
+      // 字卡集：只套用「公開版相對上次的變動」，你自己加入／移出的分類不會被蓋掉
+      const old=c.pdecks||[],cur=cd(c);
+      const nd=cur.filter(x=>!(old.includes(x)&&!pd.includes(x)));
+      pd.forEach(x=>{if(!old.includes(x)&&!nd.includes(x))nd.push(x)});
+      if(JSON.stringify(nd)!==JSON.stringify(cur)){c.decks=nd;chg=true}
+      if(JSON.stringify(old)!==JSON.stringify(pd)){c.pdecks=pd.slice();chg=true}
       if(!c.pub){c.pub=1;chg=true}}
   });
   return chg}
